@@ -10,6 +10,8 @@ from . import auth
 
 _SCHEMA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "sql", "schema.sql")
+_SCHEMA_DUTY = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "sql", "schema_duty.sql")
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -29,6 +31,9 @@ def init_db(path: str, seed: bool = True) -> None:
     try:
         with open(_SCHEMA, encoding="utf-8") as f:
             conn.executescript(f.read())
+        # 值班管理模块表：幂等扩展，存量库自动升级
+        with open(_SCHEMA_DUTY, encoding="utf-8") as f:
+            conn.executescript(f.read())
         if seed:
             _seed_users(conn)
             _seed_devices(conn)
@@ -43,6 +48,7 @@ def _seed_users(conn: sqlite3.Connection) -> None:
         ("admin", "admin123", "系统管理员", "admin"),
         ("leader", "leader123", "安保负责人", "security_leader"),
         ("security", "security123", "安保值班员", "security_staff"),
+        ("principal", "principal123", "值班领导", "duty_principal"),
         ("teacher", "teacher123", "班主任", "head_teacher"),
         ("viewer", "viewer123", "演示访客", "viewer"),
     ]

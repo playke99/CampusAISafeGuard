@@ -1,0 +1,129 @@
+/* ============================================================
+ * theme.css — 设计令牌层（Design Tokens）
+ * 数智卫校 · 校园安全 AI 预警与干预系统 UI 模板体系 / 第 1 层
+ * 职责：色彩、字体、间距、圆角、阴影、动效曲线等全局令牌 + 基础重置
+ * ============================================================ */
+:root{
+  /* ---- 色彩体系：深渊指挥舱（Abyss Command） ---- */
+  --bg0:#030a14;               /* 最深底色（登录/遮罩） */
+  --bg:#050e1c;                /* 全局底色 */
+  --bg2:#07162a;               /* 次级底色 */
+  --panel:#0a1a30;             /* 面板 */
+  --panel2:#0d2138;            /* 面板亮色 */
+  --line:rgba(80,180,255,.13); /* 常规描边 */
+  --line2:rgba(80,180,255,.28);/* 强调描边 */
+  --line3:rgba(61,216,255,.48);/* 发光描边 */
+  --text:#eaf4ff;
+  --muted:#8ba3c2;             /* 次级文字：AA 对比度（深底 ≥4.5:1） */
+  --faint:#4d6884;
+
+  /* ---- 品牌与语义色 ---- */
+  --cyan:#3dd8ff;  --cyan2:#7ce8ff;  --blue:#3b82f6;
+  --green:#32d583; --violet:#a78bfa;
+  --red:#ff4d6d;   --orange:#ff9f43; --yellow:#ffd93d;
+
+  /* ---- 发光 / 阴影 ---- */
+  --glow-cyan:0 0 22px rgba(61,216,255,.28);
+  --shadow:0 18px 48px rgba(0,0,0,.38);
+  --shadow-pop:0 24px 60px rgba(0,0,0,.5);
+  --radius:16px;
+  --radius-sm:11px;
+
+  /* ---- 表面色令牌（浅色主题派生锚点：覆盖本组即换肤） ---- */
+  --aurora-a:rgba(61,216,255,.10);  /* 背景极光 A */
+  --aurora-b:rgba(59,130,246,.11);  /* 背景极光 B */
+  --aurora-c:rgba(167,139,250,.05); /* 背景极光 C */
+  --grid-line:rgba(80,180,255,.022);/* 背景网格线 */
+  --card-grad-1:rgba(11,28,50,.88); /* 卡片渐变起 */
+  --card-grad-2:rgba(7,19,36,.9);   /* 卡片渐变止 */
+  --glass-bg:rgba(7,19,36,.6);      /* 玻璃面（表格容器/摄像头卡） */
+  --input-bg:rgba(4,14,28,.8);      /* 输入控件底 */
+  --btn-bg:rgba(19,44,72,.7);       /* 幽灵按钮底 */
+  --thead-bg:rgba(13,33,56,.72);    /* 表头底 */
+  --chip-bg:rgba(13,33,56,.6);      /* 用户芯片底 */
+  --topbar-bg:rgba(5,14,28,.82);    /* 顶栏玻璃底 */
+  --toast-bg:rgba(13,33,56,.96);    /* 通知底 */
+  --modal-grad-1:#0d2138;           /* 弹窗渐变起 */
+  --modal-grad-2:#07162a;           /* 弹窗渐变止 */
+  --modal-head-bg:rgba(10,26,48,.97);
+  --backdrop:rgba(2,8,17,.72);      /* 弹窗遮罩 */
+  --track-bg:rgba(255,255,255,.06); /* 进度轨道底 */
+  --scroll-1:#1d3a5c; --scroll-2:#27507e;
+  --hero-grad:linear-gradient(100deg,var(--cyan),#7cb8ff 60%,var(--violet));
+  --empty-title:#bcd4ec;
+  --badge-text-red:#ff8da1; --badge-text-orange:#ffbd7a;
+  --badge-text-yellow:#ffe680; --badge-text-blue:#8fd2ff;
+  --badge-text-green:#7df0b6; --badge-text-gray:#9db4cf;
+  --notice-text:#ffc891;
+
+  /* ---- 字体体系：展示字 Bahnschrift（类 DIN 科技感）+ 中文雅黑 ---- */
+  --font-display:"Bahnschrift","DIN Alternate","Segoe UI","Microsoft YaHei",sans-serif;
+  --font-body:"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+  --font-mono:"Consolas","Cascadia Code","SFMono-Regular",monospace;
+
+  /* ---- 动效令牌：短促反馈 / 页面过渡 / 缓入 ---- */
+  --dur-1:.14s; --dur-2:.22s; --dur-3:.55s; --dur-4:.9s;
+  --ease-out:cubic-bezier(.2,.7,.2,1);
+  --ease-spring:cubic-bezier(.34,1.32,.4,1);
+  --stagger-step:70ms;          /* 卡片错峰入场步长 */
+
+  /* ---- 间距节奏：8pt 栅格（企业业务系统规范） ---- */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px;
+}
+
+/* ---------- 基础重置 ---------- */
+*{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:dark}  /* 原生控件（date/滚动条）按深色渲染 */
+html,body{height:100%}
+body{
+  font-family:var(--font-body);
+  background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;
+  background-image:
+    radial-gradient(1000px 520px at 88% -12%,var(--aurora-a),transparent 62%),
+    radial-gradient(760px 460px at -6% 104%,var(--aurora-b),transparent 62%),
+    radial-gradient(520px 320px at 50% 118%,var(--aurora-c),transparent 70%),
+    linear-gradient(var(--grid-line) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);
+  background-size:auto,auto,auto,48px 48px,48px 48px;
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+.hidden{display:none!important}
+::selection{background:rgba(61,216,255,.28)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:var(--scroll-1);border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:var(--scroll-2)}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px}
+
+/* ---------- 通用动效关键帧 ---------- */
+@keyframes fadeRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@keyframes sheen{from{transform:translateX(-120%) skewX(-18deg)}to{transform:translateX(220%) skewX(-18deg)}}
+@keyframes spinSlow{to{transform:rotate(360deg)}}
+@keyframes auroraA{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(6%,4%) scale(1.08)}}
+@keyframes auroraB{0%,100%{transform:translate(0,0) scale(1.05)}50%{transform:translate(-5%,-6%) scale(.96)}}
+
+/* ---------- 页面过渡 / 错峰入场（由 ui.js 驱动） ---------- */
+.reveal{opacity:0}
+.reveal.in{animation:fadeRise var(--dur-3) var(--ease-out) forwards;
+  animation-delay:calc(var(--ri,0) * var(--stagger-step))}
+@media (prefers-reduced-motion:reduce){
+  .reveal{opacity:1}
+  .reveal.in{animation:none}
+}
+.view-leaving{opacity:0;transform:translateY(8px);transition:opacity .18s var(--ease-out),transform .18s var(--ease-out)}
+
+/* ---------- 动效降级：尊重系统“减少动态效果”设置 ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+  .live i,.status-dot{animation:none!important}
+}

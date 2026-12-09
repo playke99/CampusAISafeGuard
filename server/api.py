@@ -630,10 +630,198 @@ def create_app(config: dict[str, Any] | None = None,
 
     @app.post("/api/v1/danger-words")
     def set_danger_words(body: dict[str, list[str]],
-                         user: dict = Depends(require("alert.handle"))):
+                         user: dict = Depends(require("config.danger_words"))):
         if runtime is None:
             raise ApiError(40000, "运行时不可用，无法热更新词库")
         return ok(runtime.reload_danger_words(body))
+
+    # ---------- 值班管理 ----------
+    SHIFT_LABELS = {"morning": "早班 08:00-16:00",
+                    "evening": "中班 16:00-24:00", "night": "夜班 00:00-08:00"}
+    DUTY_STATUS_LABELS = {"scheduled": "待签到", "checked_in": "值班中",
+                          "completed": "已完成", "missed": "漏签"}
+
+    def _serialize_schedule(row: dict[str, Any]) -> dict[str, Any]:
+        row["shift_label"] = SHIFT_LABELS.get(row.get("shift", ""), "")
+        row["status_label"] = DUTY_STATUS_LABELS.get(row.get("status", ""), "")
+        row["check_in_text"] = (datetime.fromtimestamp(row["check_in_at"])
+                                .strftime("%m-%d %H:%M")
+                                if row.get("check_in_at") else "-")
+        row["check_out_text"] = (datetime.fromtimestamp(row["check_out_at"])
+                                 .strftime("%m-%d %H:%M")
+                                 if row.get("check_out_at") else "-")
+        return row
+
+    def _staff_options(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+        """持有 duty.checkin 的账号（排班/交接候选名单）。"""
+        rows = db.query(conn,
+                        "SELECT username,name,role FROM users WHERE enabled=1 "
+                        "ORDER BY id")
+        return [r for r in rows if auth.has_permission(
+            r["role"], "duty.checkin")]
+
+    @app.get("/api/v1/duty/schedules")
+    def list_schedules(user: dict = Depends(require("duty.view")),
+                       conn: sqlite3.Connection = Depends(get_conn),
+                       date_from: str | None = None,
+                       date_to: str | None = None,
+                       staff: str | None = None,
+                       limit: int = Query(default=200, le=500)):
+        clauses, params = [], []
+        if date_from:
+            clauses.append("s.duty_date >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("s.duty_date <= ?")
+            params.append(date_to)
+        if staff:
+            clauses.append("s.staff_username = ?")
+            params.append(staff)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = db.query(
+            conn, "SELECT s.*, u.name AS staff_name FROM duty_schedules s "
+                  f"LEFT JOIN users u ON u.username = s.staff_username {where} "
+                  "ORDER BY s.duty_date DESC, "
+                  "CASE s.shift WHEN 'morning' THEN 1 WHEN 'evening' THEN 2 "
+                  "ELSE 3 END LIMIT ?", (*params, limit))
+        today = datetime.now().strftime("%Y-%m-%d")
+        stat_rows = db.query(
+            conn, "SELECT status, COUNT(*) AS n FROM duty_schedules "
+                  "WHERE duty_date = ? GROUP BY status", (today,))
+        stats = {k: 0 for k in DUTY_STATUS_LABELS}
+        for r in stat_rows:
+            stats[r["status"]] = r["n"]
+        return ok({"records": [_serialize_schedule(r) for r in rows],
+                   "today_stats": stats,
+                   "staff_options": _staff_options(conn),
+                   "can_manage": auth.has_permission(
+                       user["role"], "duty.manage"),
+                   "can_checkin": auth.has_permission(
+                       user["role"], "duty.checkin"),
+                   "current_user": user["username"]})
+
+    @app.post("/api/v1/duty/schedules")
+    def add_schedule(body: dict[str, Any],
+                     user: dict = Depends(require("duty.manage")),
+                     conn: sqlite3.Connection = Depends(get_conn)):
+        staff = str(body.get("staff_username", "")).strip()
+        duty_date = str(body.get("duty_date", "")).strip()
+        shift = str(body.get("shift", "")).strip()
+        location = str(body.get("location", "")).strip()
+        note = str(body.get("note", "")).strip()
+        try:
+            datetime.strptime(duty_date, "%Y-%m-%d")
+        except ValueError:
+            raise ApiError(40000, "duty_date 需为 yyyy-mm-dd 格式")
+        if shift not in ("morning", "evening", "night"):
+            raise ApiError(40000, "shift 限 morning/evening/night")
+        if not location:
+            raise ApiError(40000, "location 必填")
+        staff_row = db.query(
+            conn, "SELECT username,role FROM users WHERE username=? "
+                  "AND enabled=1", (staff,))
+        if not staff_row:
+            raise ApiError(40000, "值班账号不存在或已停用")
+        if not auth.has_permission(staff_row[0]["role"], "duty.checkin"):
+            raise ApiError(40000, "该账号角色无值班签到权限，不能排班")
+        try:
+            db.execute(
+                conn, "INSERT INTO duty_schedules(staff_username,duty_date,"
+                      "shift,location,note,created_at) VALUES(?,?,?,?,?,?)",
+                (staff, duty_date, shift, location, note, time.time()))
+        except sqlite3.IntegrityError:
+            raise ApiError(40900, "该人员当日该班次已存在，重复排班")
+        db.audit(conn, user["username"], "duty.schedule.add",
+                 f"{staff} {duty_date} {shift}")
+        METRICS.incr("duty.scheduled")
+        return ok({"staff_username": staff, "duty_date": duty_date,
+                   "shift": shift})
+
+    def _get_schedule(conn: sqlite3.Connection, schedule_id: int) -> dict:
+        rows = db.query(conn, "SELECT * FROM duty_schedules WHERE id=?",
+                        (schedule_id,))
+        if not rows:
+            raise ApiError(40400, "班次不存在")
+        return rows[0]
+
+    def _check_ownership(user: dict, schedule: dict) -> None:
+        """非排班管理员只能操作本人班次。"""
+        if (not auth.has_permission(user["role"], "duty.manage")
+                and schedule["staff_username"] != user["username"]):
+            raise ApiError(40300, "只能操作本人值班班次")
+
+    @app.post("/api/v1/duty/schedules/{schedule_id}/check_in")
+    def check_in(schedule_id: int,
+                 user: dict = Depends(require("duty.checkin")),
+                 conn: sqlite3.Connection = Depends(get_conn)):
+        schedule = _get_schedule(conn, schedule_id)
+        _check_ownership(user, schedule)
+        if schedule["status"] != "scheduled":
+            raise ApiError(40900, "班次已签到或已结束，无法重复签到")
+        db.execute(conn, "UPDATE duty_schedules SET status='checked_in',"
+                         " check_in_at=? WHERE id=?",
+                   (time.time(), schedule_id))
+        db.audit(conn, user["username"], "duty.check_in", str(schedule_id))
+        METRICS.incr("duty.checked_in")
+        return ok({"schedule_id": schedule_id, "status": "checked_in"})
+
+    @app.post("/api/v1/duty/schedules/{schedule_id}/check_out")
+    def check_out(schedule_id: int,
+                  user: dict = Depends(require("duty.checkin")),
+                  conn: sqlite3.Connection = Depends(get_conn)):
+        schedule = _get_schedule(conn, schedule_id)
+        _check_ownership(user, schedule)
+        if schedule["status"] != "checked_in":
+            raise ApiError(40900, "仅值班中的班次可签退")
+        db.execute(conn, "UPDATE duty_schedules SET status='completed',"
+                         " check_out_at=? WHERE id=?",
+                   (time.time(), schedule_id))
+        db.audit(conn, user["username"], "duty.check_out", str(schedule_id))
+        METRICS.incr("duty.checked_out")
+        return ok({"schedule_id": schedule_id, "status": "completed"})
+
+    @app.get("/api/v1/duty/handovers")
+    def list_handovers(user: dict = Depends(require("duty.view")),
+                       conn: sqlite3.Connection = Depends(get_conn),
+                       schedule_id: int | None = None,
+                       limit: int = Query(default=100, le=500)):
+        if schedule_id:
+            rows = db.query(
+                conn, "SELECT * FROM duty_handovers WHERE schedule_id=? "
+                      "ORDER BY id DESC LIMIT ?", (schedule_id, limit))
+        else:
+            rows = db.query(
+                conn, "SELECT * FROM duty_handovers ORDER BY id DESC "
+                      "LIMIT ?", (limit,))
+        for row in rows:
+            row["created_text"] = datetime.fromtimestamp(
+                row["created_at"]).strftime("%m-%d %H:%M:%S")
+        return ok({"records": rows})
+
+    @app.post("/api/v1/duty/handovers")
+    def add_handover(body: dict[str, Any],
+                     user: dict = Depends(require("duty.checkin")),
+                     conn: sqlite3.Connection = Depends(get_conn)):
+        schedule_id = int(body.get("schedule_id", 0))
+        to_user = str(body.get("to_user", "")).strip()
+        content = str(body.get("content", "")).strip()
+        if not content:
+            raise ApiError(40000, "交接事项说明必填")
+        _get_schedule(conn, schedule_id)
+        target = db.query(conn, "SELECT username,role FROM users "
+                                "WHERE username=? AND enabled=1", (to_user,))
+        if not target:
+            raise ApiError(40000, "接班人账号不存在或已停用")
+        if not auth.has_permission(target[0]["role"], "duty.checkin"):
+            raise ApiError(40000, "接班人角色无值班权限")
+        db.execute(conn, "INSERT INTO duty_handovers(schedule_id,from_user,"
+                         "to_user,content,created_at) VALUES(?,?,?,?,?)",
+                   (schedule_id, user["username"], to_user, content,
+                    time.time()))
+        db.audit(conn, user["username"], "duty.handover",
+                 f"班次{schedule_id} → {to_user}")
+        METRICS.incr("duty.handover")
+        return ok({"schedule_id": schedule_id, "to_user": to_user})
 
     # ---------- 静态资源 ----------
     audio_dir = resolve_path(cfg["app"].get("audio_dir", "audio_assets"))

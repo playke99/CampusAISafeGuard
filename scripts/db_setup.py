@@ -22,6 +22,7 @@ import logging
 import sqlite3
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -123,6 +124,64 @@ def _demo_data(conn: sqlite3.Connection, log: logging.Logger) -> None:
         "summary": "宿舍楼B座2层楼道 疑似校园霸凌红色预警",
     })
     log.info("  导入推送记录 1 条")
+
+    # ── 历史值班数据：近 7 天排班（含完成/漏签）+ 今日待签/值班中 + 交接记录 ──
+    day = 86400
+    demo_schedules = []
+    for offset, status in [(6, "completed"), (5, "completed"), (4, "missed"),
+                           (3, "completed"), (2, "completed"), (1, "completed")]:
+        demo_schedules.append({
+            "staff_username": "security",
+            "duty_date": (datetime.now() - timedelta(days=offset)).strftime("%Y-%m-%d"),
+            "shift": "morning", "location": "校门岗",
+            "status": status,
+            "check_in_at": (now - offset * day - 28800) if status != "missed" else None,
+            "check_out_at": (now - offset * day) if status == "completed" else None,
+            "note": "" if status != "missed" else "迟到未签到，已批评教育",
+        })
+        demo_schedules.append({
+            "staff_username": "leader",
+            "duty_date": (datetime.now() - timedelta(days=offset)).strftime("%Y-%m-%d"),
+            "shift": "evening", "location": "监控中心",
+            "status": "completed",
+            "check_in_at": now - offset * day - 57600,
+            "check_out_at": now - offset * day - 28800,
+            "note": "",
+        })
+    today = datetime.now().strftime("%Y-%m-%d")
+    demo_schedules += [
+        {"staff_username": "security", "duty_date": today, "shift": "morning",
+         "location": "校门岗", "status": "checked_in",
+         "check_in_at": now - 7200, "check_out_at": None, "note": ""},
+        {"staff_username": "leader", "duty_date": today, "shift": "evening",
+         "location": "监控中心", "status": "scheduled",
+         "check_in_at": None, "check_out_at": None, "note": ""},
+    ]
+    imported = 0
+    for sch in demo_schedules:
+        exists = conn.execute(
+            "SELECT 1 FROM duty_schedules WHERE staff_username=? "
+            "AND duty_date=? AND shift=?",
+            (sch["staff_username"], sch["duty_date"], sch["shift"])).fetchone()
+        if exists:
+            continue
+        cur = conn.execute(
+            "INSERT INTO duty_schedules(staff_username,duty_date,shift,location,"
+            "status,check_in_at,check_out_at,note,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (sch["staff_username"], sch["duty_date"], sch["shift"],
+             sch["location"], sch["status"], sch["check_in_at"],
+             sch["check_out_at"], sch["note"], now))
+        imported += 1
+        # 最近一条完成班次挂一条交接记录
+        if sch["status"] == "completed" and sch["shift"] == "morning" \
+                and imported == 1:
+            conn.execute(
+                "INSERT INTO duty_handovers(schedule_id,from_user,to_user,"
+                "content,created_at) VALUES(?,?,?,?,?)",
+                (cur.lastrowid, "security", "leader",
+                 "校门闸机运行正常，无遗留事件，夜间关注宿舍B座楼道", now))
+    log.info("  导入历史值班排班 %d 条 + 交接记录 1 条", imported)
 
 
 def main() -> None:

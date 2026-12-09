@@ -1,0 +1,110 @@
+/* ============================================================
+ * theme-light.css — 浅色主题「高校政务门户」派生版
+ * 数智卫校 UI 模板体系 / 主题扩展层
+ * 激活方式：<html data-theme="light">（由 js/app.js 主题开关写入）
+ * 设计取向：参考国内高校信息门户与政务办事大厅——
+ *   浅灰蓝页底 + 纯白卡片 + 深蓝侧边栏（品牌锚点）+ 政务蓝主色。
+ * 仅覆盖令牌与少量组件微调，组件结构层零改动。
+ * ============================================================ */
+html[data-theme="light"]{
+  color-scheme:light;  /* 原生控件按浅色渲染（date/滚动条） */
+  /* ---- 基础色：浅灰蓝页底 + 深墨文字 ---- */
+  --bg0:#e8edf4;
+  --bg:#f2f5f9;
+  --bg2:#ffffff;
+  --panel:#ffffff;
+  --panel2:#f4f7fb;
+  --line:rgba(25,60,110,.14);    /* 卡片描边：白卡/浅底分离度提升 */
+  --line2:rgba(25,60,110,.28);
+  --line3:rgba(30,111,232,.45);
+  --text:#1b2a41;
+  --muted:#5b6b82;              /* 浅底 AA 对比度 ≈5.0:1 */
+  --faint:#7a89a0;              /* 弱化文字提升至 ≈3.6:1（时间戳/提示） */
+
+  /* ---- 品牌与语义色：政务蓝主色，语义色加深保证浅底可读 ---- */
+  --cyan:#1e6fe8;  --cyan2:#4f9cf7;  --blue:#2f7ef0;
+  --green:#1fa564; --violet:#7c5cd6;
+  --red:#e23a56;   --orange:#d97b1f; --yellow:#b8920e;
+
+  /* ---- 发光 / 阴影：浅色环境收敛光晕、加重层次阴影 ---- */
+  --glow-cyan:0 0 18px rgba(30,111,232,.18);
+  --shadow:0 10px 30px rgba(20,40,80,.10);
+  --shadow-pop:0 20px 50px rgba(20,40,80,.16);
+
+  /* ---- 表面色令牌 ---- */
+  --aurora-a:rgba(30,111,232,.07);
+  --aurora-b:rgba(47,126,240,.06);
+  --aurora-c:rgba(124,92,214,.04);
+  --grid-line:rgba(25,60,110,.030);
+  --card-grad-1:#ffffff;
+  --card-grad-2:#f6f9fd;
+  --glass-bg:#ffffff;
+  --input-bg:#ffffff;
+  --btn-bg:#f2f6fc;
+  --thead-bg:#edf2f8;           /* 表头与白表身拉开层次 */
+  --chip-bg:#ffffff;
+  --topbar-bg:rgba(255,255,255,.85);
+  --toast-bg:rgba(13,33,56,.96);   /* Toast 保持深底（通用约定） */
+  --modal-grad-1:#ffffff;
+  --modal-grad-2:#f6f9fd;
+  --modal-head-bg:rgba(255,255,255,.97);
+  --backdrop:rgba(15,30,60,.45);
+  --track-bg:rgba(25,60,110,.10);
+  --scroll-1:#c3cedb; --scroll-2:#a8b8cc;
+  --hero-grad:linear-gradient(100deg,var(--cyan),var(--blue) 55%,var(--violet));
+  --empty-title:#33455e;
+  --badge-text-red:#c2324a; --badge-text-orange:#b06a1a;
+  --badge-text-yellow:#8f6d0b; --badge-text-blue:#1e6fe8;
+  --badge-text-green:#157a4a; --badge-text-gray:#5b6b82;
+  --notice-text:#8a5a12;
+}
+
+/* ================= 浅色主题组件微调 ================= */
+
+/* 侧边栏：浅色方案——白玻璃侧栏，与内容区同族、政务门户观感 */
+html[data-theme="light"] .sidebar{
+  background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(246,249,253,.92));
+  border-right-color:var(--line)}
+html[data-theme="light"] .side-brand{border-bottom-color:var(--line)}
+html[data-theme="light"] .side-brand b{color:var(--text)}
+html[data-theme="light"] .side-brand span{color:var(--muted)}
+html[data-theme="light"] .side-brand .brand-logo svg{stroke:var(--cyan)}
+html[data-theme="light"] .side-foot{color:var(--faint);border-top-color:var(--line)}
+html[data-theme="light"] .nav-item{color:var(--muted)}
+html[data-theme="light"] .nav-item:hover{background:rgba(30,111,232,.06);color:var(--text)}
+html[data-theme="light"] .nav-item.active{
+  background:linear-gradient(100deg,rgba(30,111,232,.12),rgba(30,111,232,.05));
+  color:var(--cyan);border-color:rgba(30,111,232,.30);
+  box-shadow:inset 0 0 22px rgba(30,111,232,.04)}
+html[data-theme="light"] .nav-item::before{background:var(--cyan);box-shadow:0 0 8px rgba(30,111,232,.5)}
+
+/* 表格行分隔与悬停：浅底适配 */
+html[data-theme="light"] tbody td{border-top-color:rgba(25,60,110,.07)}
+html[data-theme="light"] tbody tr:hover{background:rgba(30,111,232,.04)}
+
+/* 卡片悬停：浅底减弱位移、强化阴影 */
+html[data-theme="light"] .card:hover{box-shadow:0 14px 34px rgba(20,40,80,.12)}
+
+/* 统计卡顶部装饰线：浅底更清晰 */
+html[data-theme="light"] .stat::before{opacity:.7}
+
+/* 主按钮：政务蓝渐变，白字 */
+html[data-theme="light"] .btn.primary{background:linear-gradient(120deg,#1a5fd7,var(--blue));
+  color:#ffffff;box-shadow:0 8px 22px rgba(30,111,232,.28)}
+html[data-theme="light"] .btn.primary:hover{color:#ffffff}
+html[data-theme="light"] .btn.loading::before{border-color:rgba(255,255,255,.4);border-top-color:#fff}
+
+/* 头像：保持品牌渐变，白字 */
+html[data-theme="light"] .avatar{color:#ffffff}
+
+/* 登录品牌区：浅底极光更淡雅，说明文字加深 */
+html[data-theme="light"] .hero-desc{color:#54657d}
+html[data-theme="light"] .hero-point p{color:var(--muted)}
+html[data-theme="light"] .login-hero .brand-sub{color:var(--muted)}
+html[data-theme="light"] .login-hero .brand-logo svg{stroke:#1e6fe8}
+html[data-theme="light"] .hero-aud{border-top-color:var(--line)}
+html[data-theme="light"] .hero-aud b{color:#33455e}
+
+/* 图表标签色：硬编码 SVG 属性在浅底的统一兜底由令牌无法覆盖，
+ * 采用提高对比的容器背景使青色图表保持可读 */
+html[data-theme="light"] .chart-wrap{background:transparent}
