@@ -23,11 +23,12 @@ from demo.scenarios import ScenarioRunner
 from server.core import auth, db
 from server.core.config import db_path, load_config, resolve_path
 from server.core.metrics import METRICS
+from server.core.ratelimit import SlidingWindowLimiter
 
 STATUS_LABELS = {"pending": "待受理", "acknowledged": "已受理",
                  "intervening": "干预中", "closed": "已闭环"}
 _CODE_STATUS = {40000: 400, 40100: 401, 40300: 403, 40400: 404,
-                40500: 405, 40900: 409, 50000: 500}
+                40500: 405, 40900: 409, 42900: 429, 50000: 500}
 
 # 登录防爆破
 _LOGIN_FAILS: dict[str, list] = {}
@@ -90,6 +91,49 @@ def create_app(config: dict[str, Any] | None = None,
                        allow_headers=["*"])
     app.state.config = cfg
     app.state.runtime = runtime
+
+    # ---------- 安全与性能中间件：限流 / 耗时统计 / 安全响应头 ----------
+    rate_cfg = cfg["app"].get("rate_limit", {})
+    rate_enabled = bool(rate_cfg.get("enabled", True))
+    login_fail_limit = int(rate_cfg.get("login_fail_per_min", 50))
+    api_limit = int(rate_cfg.get("api_per_min", 600))
+    limiter = SlidingWindowLimiter(60.0)
+    app.state.limiter = limiter
+
+    def _limited() -> JSONResponse:
+        return JSONResponse(status_code=429,
+                            content={"code": 42900,
+                                     "error": "请求过于频繁，请稍后重试"})
+
+    def _latency_key(path: str) -> str:
+        return "/".join(
+            ":id" if seg.startswith(("ALM-", "EVT-")) or seg.isdigit()
+            or len(seg) > 24 else seg
+            for seg in path.split("/"))
+
+    @app.middleware("http")
+    async def security_and_metrics(request: Request, call_next):
+        start = time.perf_counter()
+        path = request.url.path
+        ip = request.client.host if request.client else "unknown"
+        is_login = path == "/api/v1/auth/login"
+        if rate_enabled:
+            if is_login and limiter.count(ip, "login_fail") >= login_fail_limit:
+                return _limited()
+            if not is_login and limiter.count(ip, "api") >= api_limit:
+                return _limited()
+        response = await call_next(request)
+        if rate_enabled:
+            if is_login and response.status_code >= 400:
+                limiter.add(ip, "login_fail")   # 只统计失败尝试，防爆破
+            elif not is_login:
+                limiter.add(ip, "api")
+        METRICS.observe(_latency_key(path),
+                        (time.perf_counter() - start) * 1000)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
 
     # ---------- 依赖 ----------
     def get_conn():
@@ -225,15 +269,18 @@ def create_app(config: dict[str, Any] | None = None,
         cameras = db.query(
             conn, "SELECT device_id,location,status FROM devices "
                   "WHERE dtype='camera' ORDER BY device_id")
+        # 聚合批量统计，避免逐摄像头 N+1 查询
+        today_counts = {r["camera_id"]: r["c"] for r in db.query(
+            conn, "SELECT camera_id,COUNT(*) c FROM alerts "
+                  "WHERE occurred_at>=? GROUP BY camera_id", (today_start,))}
+        last_map = {r["camera_id"]: r["t"] for r in db.query(
+            conn, "SELECT camera_id,MAX(occurred_at) t FROM alerts "
+                  "GROUP BY camera_id")}
         for cam in cameras:
-            cam["alerts_today"] = db.scalar(
-                conn, "SELECT COUNT(*) FROM alerts WHERE camera_id=? "
-                      "AND occurred_at>=?", (cam["device_id"], today_start))
-            last = conn.execute(
-                "SELECT MAX(occurred_at) t FROM alerts WHERE camera_id=?",
-                (cam["device_id"],)).fetchone()
-            cam["last_alert"] = (datetime.fromtimestamp(last["t"]).strftime(
-                "%H:%M:%S") if last and last["t"] else "")
+            cam["alerts_today"] = today_counts.get(cam["device_id"], 0)
+            last_t = last_map.get(cam["device_id"])
+            cam["last_alert"] = (datetime.fromtimestamp(last_t).strftime(
+                "%H:%M:%S") if last_t else "")
 
         latest = [_serialize_alert(r) for r in db.query(
             conn, "SELECT * FROM alerts ORDER BY occurred_at DESC LIMIT 6")]

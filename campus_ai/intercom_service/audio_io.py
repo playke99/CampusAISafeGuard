@@ -25,10 +25,9 @@ class MicSource:
 
     def __init__(self, seconds: float = 3.0, sample_rate: int = 16000,
                  out_dir: str = "capture") -> None:
-        try:
-            import sounddevice  # noqa: F401
-        except ImportError as exc:
-            raise RuntimeError("sounddevice 未安装，无法使用 MicSource") from exc
+        import importlib.util
+        if importlib.util.find_spec("sounddevice") is None:
+            raise RuntimeError("sounddevice 未安装，无法使用 MicSource")
         self.seconds = seconds
         self.sample_rate = sample_rate
         self.out_dir = out_dir

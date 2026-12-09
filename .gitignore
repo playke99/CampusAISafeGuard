@@ -12,3 +12,5 @@ seat_monitor/events.json
 logs/
 *.log
 .venv/
+.coverage
+htmlcov/
