@@ -14,6 +14,33 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString('zh-CN', {hour12:false}) : '-';
 const hasPerm = (p) => (state.user?.permissions || []).includes(p);
 
+/* 令牌存储：优先 sessionStorage（关闭标签页即失效），兼容迁移旧 localStorage 值 */
+const TOKEN_KEY = 'campus_token';
+function getToken() {
+  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || '';
+}
+function setToken(token) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  localStorage.removeItem(TOKEN_KEY);
+}
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+/** 数值安全化：证据链中的坐标只允许有限数值，避免属性注入与 NaN 渲染 */
+function num(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(-10000, Math.min(10000, n)) : fallback;
+}
+
+/** 按钮异步操作防重：执行期间禁用，结束后恢复 */
+async function withBusy(btn, fn) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try { await fn(); } finally { btn.disabled = false; }
+}
+
 function toast(msg, type = 'ok') { UI.toast($('toast'), msg, type); }
 
 /* 登入/登出开机扫描：青色光束自上而下扫屏一次 */
@@ -26,7 +53,7 @@ function bootScan(ms = 560) {
 
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  const token = localStorage.getItem('campus_token');
+  const token = getToken();
   if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch(API + path, { ...options, headers });
   let body = {};
@@ -38,7 +65,13 @@ async function api(path, options = {}) {
 
 /* ================= 登录 ================= */
 document.querySelectorAll('.demo-user').forEach(el => {
-  el.addEventListener('click', () => { $('username').value = el.dataset.u; $('password').value = el.dataset.p; });
+  const pick = () => { $('username').value = el.dataset.u; $('password').value = el.dataset.p; };
+  el.setAttribute('role', 'button');
+  el.tabIndex = 0;
+  el.addEventListener('click', pick);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+  });
 });
 /* 密码显隐切换 */
 $('pwdToggle').addEventListener('click', () => {
@@ -68,7 +101,7 @@ $('loginForm').addEventListener('submit', async (e) => {
   const restore = UI.btnLoading(btn, '正在验证身份…');
   try {
     const data = await api('/auth/login', { method:'POST', body: JSON.stringify({ username: $('username').value.trim(), password: $('password').value }) });
-    localStorage.setItem('campus_token', data.token);
+    setToken(data.token);
     state.user = data.user;
     bootScan();          // 开机扫描过渡后进入工作台
     setTimeout(enterApp, UI.reduceMotion ? 0 : 380);
@@ -87,10 +120,12 @@ $('loginForm').addEventListener('submit', async (e) => {
 });
 
 function logout(showMsg = true) {
-  const token = localStorage.getItem('campus_token');
+  const token = getToken();
   if (token) api('/auth/logout', { method:'POST' }).catch(() => {});
-  localStorage.removeItem('campus_token');
+  clearToken();
   state.user = null;
+  state.seenAlerts = null;
+  state.filters = { status:'', severity:'', alert_type:'', q:'' };
   if (state.timer) clearInterval(state.timer);
   const app = $('app');
   if (UI.reduceMotion) { finishLogout(); return; }
@@ -100,13 +135,17 @@ function logout(showMsg = true) {
   function finishLogout() {
     app.classList.add('hidden');
     app.classList.remove('leaving');
+    $('mobileTabs').classList.remove('on');
     $('login').classList.remove('hidden');
     $('login').classList.add('login-enter');
     if (showMsg) toast('已退出登录');
   }
 }
 $('logoutBtn').addEventListener('click', () => logout());
-$('mobileMenu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
+$('mobileMenu').addEventListener('click', () => {
+  const open = $('sidebar').classList.toggle('open');
+  $('mobileMenu').setAttribute('aria-expanded', String(open));
+});
 
 /* ================= 主题切换（深色指挥舱 / 浅色政务门户） ================= */
 function applyTheme(theme) {
@@ -120,6 +159,25 @@ $('themeBtn').addEventListener('click', () => {
   toast(next === 'light' ? '已切换至浅色政务门户主题' : '已切换至深色指挥舱主题');
 });
 applyTheme(localStorage.getItem('campus_theme') || 'dark');
+
+/* ================= 预警提示音 ================= */
+function syncSoundBtn() {
+  const btn = $('soundBtn');
+  btn.classList.toggle('muted', UI.SoundFX.muted);
+  btn.setAttribute('aria-pressed', String(!UI.SoundFX.muted));
+  btn.textContent = UI.SoundFX.muted ? '🔕 音效' : '🔔 音效';
+}
+$('soundBtn').addEventListener('click', () => {
+  const muted = UI.SoundFX.toggle();
+  syncSoundBtn();
+  toast(muted ? '预警音效已关闭' : '预警音效已开启');
+  if (!muted) UI.SoundFX.alert('yellow');   // 开启时试听
+});
+// 浏览器要求用户手势后解锁音频上下文：首次点击/按键时静默建立
+['click', 'keydown'].forEach(evt => {
+  document.addEventListener(evt, () => UI.SoundFX.unlock(), { once: true });
+});
+syncSoundBtn();
 
 /* ================= 导航 ================= */
 const ICONS = {
@@ -136,23 +194,80 @@ const ICONS = {
   seat:'<path d="M5 10V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5"/><path d="M3 10h18v6H3z"/><path d="M6 16v4m12-4v4"/>'
 };
 const NAV = [
-  { id:'overview', label:'态势总览', perm:'event.view', sub:'校园安全运行状态' },
-  { id:'alerts', label:'预警中心', perm:'alert.view', sub:'实时预警与分级处置' },
-  { id:'events', label:'事件中心', perm:'event.view', sub:'事件归档与推送记录' },
-  { id:'orders', label:'工单闭环', perm:'order.view', sub:'工单受理与处置闭环' },
-  { id:'duty', label:'值班管理', perm:'duty.view', sub:'排班 · 签到 · 交接班' },
-  { id:'scenarios', label:'智能场景', perm:'event.view', sub:'AI 能力演示与验证' },
-  { id:'devices', label:'设备管理', perm:'device.view', sub:'摄像头 / 对讲 / 报警设备' },
-  { id:'users', label:'用户与权限', perm:'user.manage', sub:'账号与角色权限' },
-  { id:'audit', label:'审计日志', perm:'audit.view', sub:'关键操作留痕' },
-  { id:'metrics', label:'运行指标', perm:'metrics.view', sub:'服务与业务指标' }
+  { id:'overview', label:'态势总览', perm:'event.view', sub:'校园安全运行状态', group:'监测预警' },
+  { id:'alerts', label:'预警中心', perm:'alert.view', sub:'实时预警与分级处置', group:'监测预警' },
+  { id:'events', label:'事件中心', perm:'event.view', sub:'事件归档与推送记录', group:'处置闭环' },
+  { id:'orders', label:'工单闭环', perm:'order.view', sub:'工单受理与处置闭环', group:'处置闭环' },
+  { id:'duty', label:'值班管理', perm:'duty.view', sub:'排班 · 签到 · 交接班', group:'处置闭环' },
+  { id:'scenarios', label:'智能场景', perm:'event.view', sub:'AI 能力演示与验证', group:'智能能力' },
+  { id:'devices', label:'设备管理', perm:'device.view', sub:'摄像头 / 对讲 / 报警设备', group:'系统管理' },
+  { id:'users', label:'用户与权限', perm:'user.manage', sub:'账号与角色权限', group:'系统管理' },
+  { id:'audit', label:'审计日志', perm:'audit.view', sub:'关键操作留痕', group:'系统管理' },
+  { id:'metrics', label:'运行指标', perm:'metrics.view', sub:'服务与业务指标', group:'系统管理' }
 ];
+const NAV_GROUPS = ['监测预警', '处置闭环', '智能能力', '系统管理'];
+
+function navIcon(id) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[id] || ''}</svg>`;
+}
 
 function buildNav() {
-  $('nav').innerHTML = NAV.filter(n => hasPerm(n.perm)).map(n =>
-    `<div class="nav-item" data-view="${n.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n.id]}</svg>${n.label}</div>`
-  ).join('');
-  document.querySelectorAll('.nav-item').forEach(el => el.addEventListener('click', () => go(el.dataset.view)));
+  $('nav').innerHTML = NAV_GROUPS.map(group => {
+    const items = NAV.filter(n => n.group === group && hasPerm(n.perm));
+    if (!items.length) return '';
+    return `<div class="nav-group"><div class="nav-group-label">${group}</div>${items.map(n =>
+      `<div class="nav-item" role="button" tabindex="0" data-view="${n.id}">${navIcon(n.id)}${n.label}</div>`).join('')}</div>`;
+  }).join('');
+  document.querySelectorAll('.nav-item').forEach(el => {
+    const activate = () => go(el.dataset.view);
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
+    });
+  });
+}
+
+/* 移动端底部标签栏：按权限取前 5 个核心入口 */
+function buildMobileTabs() {
+  const ids = ['overview', 'alerts', 'events', 'duty', 'orders'];
+  const items = ids.map(id => NAV.find(n => n.id === id)).filter(n => n && hasPerm(n.perm)).slice(0, 5);
+  $('mobileTabs').innerHTML = items.map(n =>
+    `<button class="mt-item" data-view="${n.id}">${navIcon(n.id)}<span>${n.label}</span></button>`).join('');
+  document.querySelectorAll('.mt-item').forEach(el =>
+    el.addEventListener('click', () => go(el.dataset.view)));
+}
+
+/* 顶栏时钟：本地时间秒级刷新 */
+function startClock() {
+  const el = $('clock');
+  if (!el) return;
+  const tick = () => {
+    const d = new Date();
+    const p = (x) => String(x).padStart(2, '0');
+    el.textContent = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+
+/* 卡片光标聚光灯：CSS 变量 --mx/--my 驱动径向高光（rAF 节流） */
+function startSpotlight() {
+  if (UI.reduceMotion) return;
+  let raf = 0, pending = null;
+  document.addEventListener('pointermove', (e) => {
+    const card = e.target.closest && e.target.closest('.card,.stat,.scenario,.cam');
+    if (!card) return;
+    pending = { card, x: e.clientX, y: e.clientY };
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (!pending) return;
+      const r = pending.card.getBoundingClientRect();
+      pending.card.style.setProperty('--mx', `${((pending.x - r.left) / r.width * 100).toFixed(1)}%`);
+      pending.card.style.setProperty('--my', `${((pending.y - r.top) / r.height * 100).toFixed(1)}%`);
+      pending = null;
+    });
+  }, { passive: true });
 }
 
 async function enterApp() {
@@ -163,6 +278,8 @@ async function enterApp() {
   $('userRole').textContent = state.user.role_label || state.user.role;
   $('avatar').textContent = (state.user.name || state.user.username).slice(0, 1);
   buildNav();
+  buildMobileTabs();
+  $('mobileTabs').classList.add('on');
   go('overview');
   if (state.timer) clearInterval(state.timer);
   state.timer = setInterval(() => { if (state.view === 'overview') loadOverview(true); }, 20000);
@@ -179,8 +296,15 @@ async function go(view) {
   void titleEl.offsetWidth;
   titleEl.classList.add('swap');
   $('pageSub').textContent = meta.sub;
-  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === view));
+  document.querySelectorAll('.nav-item').forEach(el => {
+    const active = el.dataset.view === view;
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.mt-item').forEach(el => el.classList.toggle('active', el.dataset.view === view));
   $('sidebar').classList.remove('open');
+  $('mobileMenu').setAttribute('aria-expanded', 'false');
   UI.mountView($('view'), UI.skeleton(view === 'overview' ? 6 : 0, view === 'overview' ? 4 : 6));
   try {
     if (view === 'overview') await loadOverview();
@@ -229,10 +353,10 @@ async function loadOverview(quiet = false) {
       <div class="cam-meta"><span>今日 ${c.alerts_today} 条</span><span>${c.last_alert ? '最近 '+esc(c.last_alert) : '无预警'}</span></div>
     </div>`).join('');
   const latest = d.latest.length ? d.latest.map(a => `
-    <div class="latest-item" data-alert="${esc(a.alert_id)}">
+    <div class="latest-item" role="button" tabindex="0" data-alert="${esc(a.alert_id)}">
       <div class="latest-time">${esc(a.occurred_text.slice(5,16))}</div>
       <div style="min-width:0"><div class="latest-sum">${esc(a.summary)}</div>
-        <div class="latest-meta"><span class="badge ${a.severity}">${esc(a.severity_label)}</span> · ${esc(a.location)} · ${esc(a.status_label)}</div></div>
+        <div class="latest-meta"><span class="badge ${esc(a.severity)}">${esc(a.severity_label)}</span> · ${esc(a.location)} · ${esc(a.status_label)}</div></div>
     </div>`).join('') : UI.emptyState('暂无预警记录', '');
 
   const html = `
@@ -247,12 +371,46 @@ async function loadOverview(quiet = false) {
       <div class="card"><div class="card-head"><h4>最新预警</h4><span class="sub">点击查看处置</span></div>${latest}</div>
     </div>`;
   // 静默轮询刷新不打断当前视觉状态，直接替换无过渡
-  if (quiet) { $('view').innerHTML = html; } else { UI.mountView($('view'), html); }
-  bindOverviewClicks();
+  const fresh = quiet ? detectNewAlerts(d.latest) : (state.seenAlerts = new Set(d.latest.map(a => a.alert_id)), []);
+  if (quiet) { $('view').innerHTML = html; bindOverviewClicks(); }
+  else { UI.mountView($('view'), html, bindOverviewClicks); }
+  if (fresh.length) notifyNewAlerts(fresh);
+}
+
+/** 轮询新增预警检测：返回本轮新出现的预警（首轮仅建立基线） */
+function detectNewAlerts(latest) {
+  if (!state.seenAlerts) {
+    state.seenAlerts = new Set(latest.map(a => a.alert_id));
+    return [];
+  }
+  const fresh = latest.filter(a => !state.seenAlerts.has(a.alert_id));
+  latest.forEach(a => state.seenAlerts.add(a.alert_id));
+  return fresh;
+}
+
+/** 新预警多感官提示：红色高亮闪烁 + 分级提示音 + Toast */
+function notifyNewAlerts(fresh) {
+  fresh.forEach(a => {
+    const node = document.querySelector(`[data-alert="${CSS.escape(a.alert_id)}"]`);
+    if (node) node.classList.add('flash');
+  });
+  const rank = { red: 3, orange: 2, yellow: 1, blue: 0 };
+  const top = fresh.reduce((best, a) =>
+    (rank[a.severity] ?? 0) > (rank[best] ?? 0) ? a.severity : best, 'blue');
+  UI.SoundFX.alert(top);
+  const topLabel = fresh.find(a => a.severity === top)?.severity_label || '';
+  toast(`新增 ${fresh.length} 条预警${topLabel ? '（最高 ' + topLabel + '）' : ''}`,
+        top === 'red' ? 'err' : 'ok');
 }
 
 function bindOverviewClicks() {
-  document.querySelectorAll('[data-alert]').forEach(el => el.addEventListener('click', () => openAlert(el.dataset.alert)));
+  document.querySelectorAll('[data-alert]').forEach(el => {
+    const open = () => openAlert(el.dataset.alert);
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    });
+  });
 }
 
 const TYPE_CN = { attack:'暴力攻击', fall:'人员摔倒', surround:'多人围堵', bullying:'霸凌冲突', danger_word:'危险言语', seat:'占座事件', behavior:'行为违规' };
@@ -283,8 +441,8 @@ async function loadAlerts() {
   qs.set('limit', '100');
   const d = await api('/alerts?' + qs.toString());
   const rows = d.records.map(a => `
-    <tr class="clickable" data-alert="${esc(a.alert_id)}">
-      <td><span class="badge ${a.severity}">${esc(a.severity_label)}</span></td>
+    <tr class="clickable" tabindex="0" aria-label="查看预警 ${esc(a.alert_id)}" data-alert="${esc(a.alert_id)}">
+      <td><span class="badge ${esc(a.severity)}">${esc(a.severity_label)}</span></td>
       <td><div class="cell-main">${esc(a.type_label)}</div><div class="cell-sub">${esc(a.alert_id)}</div></td>
       <td><div class="cell-main" style="font-weight:500">${esc(a.summary)}</div><div class="cell-sub">${esc(a.location)} · ${esc(a.camera_id)}</div></td>
       <td>${(a.confidence*100).toFixed(0)}%</td>
@@ -304,17 +462,27 @@ async function loadAlerts() {
       <button class="btn small" data-act="refresh">刷新</button>
     </div>
     ${UI.table(['级别','类型','摘要','置信度','状态','发生时间'], rows, '暂无预警', '可前往「智能场景」运行视觉预警演示')}`;
-  UI.mountView($('view'), html);
-  ['fSeverity','fStatus','fType'].forEach(id => { const el = $(id); if (el) el.value = state.filters[id === 'fSeverity' ? 'severity' : id === 'fStatus' ? 'status' : 'alert_type'] || ''; });
-  document.querySelectorAll('[data-alert]').forEach(el => el.addEventListener('click', () => openAlert(el.dataset.alert)));
-  document.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', () => {
-    if (el.dataset.act === 'filter') {
-      state.filters.severity = $('fSeverity').value; state.filters.status = $('fStatus').value;
-      state.filters.alert_type = $('fType').value; state.filters.q = $('fQ').value.trim();
-      loadAlerts();
-    } else if (el.dataset.act === 'reset') { state.filters = { status:'', severity:'', alert_type:'', q:'' }; loadAlerts(); }
-    else loadAlerts();
-  }));
+  UI.mountView($('view'), html, () => {
+    ['fSeverity','fStatus','fType'].forEach(id => { const el = $(id); if (el) el.value = state.filters[id === 'fSeverity' ? 'severity' : id === 'fStatus' ? 'status' : 'alert_type'] || ''; });
+    document.querySelectorAll('[data-alert]').forEach(el => {
+      const open = () => openAlert(el.dataset.alert);
+      el.addEventListener('click', open);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    });
+    if ($('fQ')) $('fQ').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); document.querySelector('[data-act="filter"]')?.click(); }
+    });
+    document.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', () => {
+      if (el.dataset.act === 'filter') {
+        state.filters.severity = $('fSeverity').value; state.filters.status = $('fStatus').value;
+        state.filters.alert_type = $('fType').value; state.filters.q = $('fQ').value.trim();
+        loadAlerts();
+      } else if (el.dataset.act === 'reset') { state.filters = { status:'', severity:'', alert_type:'', q:'' }; loadAlerts(); }
+      else loadAlerts();
+    }));
+  });
 }
 
 /* ================= 预警详情 / 处置 ================= */
@@ -323,13 +491,13 @@ async function openAlert(alertId) {
   try {
     const a = await api('/alerts/' + encodeURIComponent(alertId));
     const ev = a.evidence || {};
-    const persons = (ev.snapshot && ev.snapshot.persons) || [];
-    const signals = (ev.signals || []).map(s => `<span class="chip">${esc(s.signal_type)} · P${s.person} · ${Math.round(s.confidence*100)}%</span>`).join('') || '<span class="chip">无</span>';
-    const advice = (ev.advice || []).map((x,i) => `<div class="tl-item"><span class="t">建议 ${i+1}</span><span class="c">${esc(x)}</span></div>`).join('');
-    const interventions = (a.interventions || []).map(it => `<div class="tl-item"><span class="t">${fmtTime(it.created_at)}</span><span class="c">${esc(it.operator)} · ${ACTION_CN[it.kind]||it.kind}${it.content ? '：'+esc(it.content) : ''}</span></div>`).join('') || '<div class="tl-item"><span class="t">-</span><span class="c">暂无干预记录</span></div>';
+    const persons = Array.isArray(ev.snapshot?.persons) ? ev.snapshot.persons : [];
+    const signals = (Array.isArray(ev.signals) ? ev.signals : []).map(s => `<span class="chip">${esc(s.signal_type)} · P${esc(num(s.person))} · ${Math.round(num(s.confidence) * 100)}%</span>`).join('') || '<span class="chip">无</span>';
+    const advice = (Array.isArray(ev.advice) ? ev.advice : []).map((x,i) => `<div class="tl-item"><span class="t">建议 ${i+1}</span><span class="c">${esc(x)}</span></div>`).join('');
+    const interventions = (a.interventions || []).map(it => `<div class="tl-item"><span class="t">${fmtTime(it.created_at)}</span><span class="c">${esc(it.operator)} · ${esc(ACTION_CN[it.kind]||it.kind)}${it.content ? '：'+esc(it.content) : ''}</span></div>`).join('') || '<div class="tl-item"><span class="t">-</span><span class="c">暂无干预记录</span></div>';
     const body = `
       <div class="notice" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-        <span class="badge ${a.severity}">${esc(a.severity_label)}</span>
+        <span class="badge ${esc(a.severity)}">${esc(a.severity_label)}</span>
         <span class="badge blue">${esc(a.type_label)}</span>
         <span class="badge gray">${esc(a.status_label)}</span>
         <span style="font-size:12px;color:var(--muted)">置信度 ${(a.confidence*100).toFixed(0)}% · ${esc(a.occurred_text)}</span>
@@ -366,22 +534,31 @@ const ACTION_CN = { ack:'受理', voice:'语音震慑', dispatch:'调度安保',
 function poseSvg(persons) {
   const EDGES = [[5,7],[7,9],[6,8],[8,10],[5,6],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16],[0,1],[0,2],[1,3],[2,4],[0,5],[0,6]];
   const colors = ['#3dd8ff','#ff9f43','#a78bfa','#32d583'];
+  // 证据坐标统一数值化并限幅：即使证据链被写入异常值，也不会突破 SVG 属性边界
   const parts = persons.map((p, idx) => {
     if (!Array.isArray(p) || p.length < 17) return '';
     const c = colors[idx % colors.length];
-    const lines = EDGES.map(([a,b]) => `<line x1="${p[a][0]}" y1="${p[a][1]}" x2="${p[b][0]}" y2="${p[b][1]}" stroke="${c}" stroke-width="2.4" opacity=".9"/>`).join('');
-    const dots = p.map(pt => `<circle cx="${pt[0]}" cy="${pt[1]}" r="3.4" fill="#07162a" stroke="${c}" stroke-width="2"/>`).join('');
-    return `<g>${lines}${dots}<text x="${p[0][0]}" y="${p[0][1]-14}" fill="${c}" font-size="12" text-anchor="middle">P${idx}</text></g>`;
+    const pt = (i) => [num(p[i]?.[0]), num(p[i]?.[1])];
+    const lines = EDGES.map(([a,b]) => {
+      const [x1, y1] = pt(a), [x2, y2] = pt(b);
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="2.4" opacity=".9"/>`;
+    }).join('');
+    const dots = Array.from({ length: 17 }, (_, i) => {
+      const [x, y] = pt(i);
+      return `<circle cx="${x}" cy="${y}" r="3.4" fill="#07162a" stroke="${c}" stroke-width="2"/>`;
+    }).join('');
+    const [nx, ny] = pt(0);
+    return `<g>${lines}${dots}<text x="${nx}" y="${ny - 14}" fill="${c}" font-size="12" text-anchor="middle">P${idx}</text></g>`;
   }).join('');
   return `<svg viewBox="0 0 640 420" preserveAspectRatio="xMidYMid meet"><rect width="640" height="420" fill="rgba(4,14,28,.5)" rx="10"/><g transform="translate(0,-20)">${parts}</g></svg>`;
 }
 
 function bindAlertActions(alertId) {
   const ack = document.querySelector('[data-ack]');
-  if (ack) ack.addEventListener('click', async () => {
+  if (ack) ack.addEventListener('click', () => withBusy(ack, async () => {
     try { await api('/alerts/' + alertId + '/ack', { method:'POST' }); toast('预警已受理'); openAlert(alertId); loadAlerts(); }
     catch (e) { toast(e.message, 'err'); }
-  });
+  }));
   const iv = document.querySelector('[data-intervene]');
   if (iv) iv.addEventListener('click', () => openIntervene(alertId));
   const cl = document.querySelector('[data-close-alert]');
@@ -397,12 +574,12 @@ function openIntervene(alertId) {
     </div>
     <div class="field" style="margin-top:14px"><label>处置说明</label><textarea id="ivContent" rows="3" placeholder="例如：已调度 2 名安保人员前往现场"></textarea></div>`;
   openModal('记录干预', body, `<button class="btn" data-close>取消</button>`, false);
-  document.querySelectorAll('[data-kind]').forEach(btn => btn.addEventListener('click', async () => {
+  document.querySelectorAll('[data-kind]').forEach(btn => btn.addEventListener('click', () => withBusy(btn, async () => {
     try {
       await api('/alerts/' + alertId + '/intervene', { method:'POST', body: JSON.stringify({ kind: btn.dataset.kind, content: $('ivContent').value.trim() }) });
       toast('干预已记录'); closeModal(); openAlert(alertId);
     } catch (e) { toast(e.message, 'err'); }
-  }));
+  })));
 }
 
 function openCloseAlert(alertId) {
@@ -410,12 +587,12 @@ function openCloseAlert(alertId) {
     <p style="font-size:12.5px;color:var(--muted);line-height:1.7;margin-bottom:14px">确认现场处置完成后闭环该预警，闭环记录不可撤回。</p>
     <div class="field"><label>处置结果</label><textarea id="closeResult" rows="3" placeholder="例如：现场已隔离涉事学生，通知家长，完成教育谈话"></textarea></div>`,
     `<button class="btn" data-close>取消</button><button class="btn primary" id="doClose">确认闭环</button>`, false);
-  $('doClose').addEventListener('click', async () => {
+  $('doClose').addEventListener('click', () => withBusy($('doClose'), async () => {
     try {
       await api('/alerts/' + alertId + '/close', { method:'POST', body: JSON.stringify({ result: $('closeResult').value.trim() || '现场处置完成' }) });
       toast('预警已闭环'); closeModal(); loadAlerts();
     } catch (e) { toast(e.message, 'err'); }
-  });
+  }));
 }
 
 /* ================= 事件中心 ================= */
@@ -429,14 +606,16 @@ async function loadEvents() {
       <div class="tab ${tab==='events'?'active':''}" data-tab="events">事件归档</div>
       <div class="tab ${tab==='pushes'?'active':''}" data-tab="pushes">推送记录</div>
     </div>${content}`;
-  UI.mountView($('view'), html);
-  document.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => { state.eventsTab = el.dataset.tab; loadEvents(); }));
-  if (tab === 'events' && $('eFilter')) {
-    $('eFilter').addEventListener('click', () => {
-      state.eventFilters = { type: $('eType').value, severity: $('eSev').value };
-      loadEvents();
-    });
-  }
+  UI.mountView($('view'), html, () => {
+    document.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => { state.eventsTab = el.dataset.tab; loadEvents(); }));
+    document.querySelectorAll('[data-trace]').forEach(b => b.addEventListener('click', () => openTrace(b.dataset.trace)));
+    if (tab === 'events' && $('eFilter')) {
+      $('eFilter').addEventListener('click', () => {
+        state.eventFilters = { type: $('eType').value, severity: $('eSev').value };
+        loadEvents();
+      });
+    }
+  });
 }
 
 async function renderEventsTable(type = '', severity = '') {
@@ -445,23 +624,53 @@ async function renderEventsTable(type = '', severity = '') {
   if (severity) qs.set('severity', severity);
   const d = await api('/events?' + qs.toString());
   const rows = d.records.map(e => `<tr>
-    <td><span class="badge ${e.severity}">${esc(e.severity)}</span></td>
+    <td><span class="badge ${esc(e.severity)}">${esc(e.severity)}</span></td>
     <td><span class="badge gray">${esc(EVENT_CN[e.event_type]||e.event_type)}</span></td>
     <td><div class="cell-main" style="font-weight:500">${esc(e.summary)}</div><div class="cell-sub">${esc(e.location)}</div></td>
-    <td>${esc(e.source)}</td><td style="white-space:nowrap">${esc(e.created_text)}</td></tr>`).join('');
+    <td>${esc(e.source)}</td><td style="white-space:nowrap">${esc(e.created_text)}</td>
+    <td><button class="btn small" data-trace="${esc(e.event_id)}">溯源</button></td></tr>`).join('');
   return `<div class="toolbar">
       <select id="eType"><option value="">全部类型</option>${Object.entries(EVENT_CN).map(([k,v])=>`<option value="${k}" ${type===k?'selected':''}>${v}</option>`).join('')}</select>
       <select id="eSev"><option value="">全部级别</option>${['red','orange','yellow','blue'].map(v=>`<option value="${v}" ${severity===v?'selected':''}>${v}</option>`).join('')}</select>
       <button class="btn small" id="eFilter">筛选</button><span class="spacer"></span>
       <span style="font-size:11.5px;color:var(--muted)">共 ${d.total} 条</span></div>
-    ${UI.table(['级别','类型','摘要','来源','时间'], rows, '暂无事件', '事件将在预警与场景运行后自动归档')}`;
+    ${UI.table(['级别','类型','摘要','来源','时间','操作'], rows, '暂无事件', '事件将在预警与场景运行后自动归档')}`;
 }
 const EVENT_CN = { alert:'预警事件', work_order:'占座工单', violation:'行为违规', report:'研判报告', deterrence:'口头制止' };
+
+/* 事件溯源：全链路时间轴（事件→预警→干预→推送→工单→违规） */
+async function openTrace(eventId) {
+  openModal('事件溯源', UI.skeleton(0, 5), '');
+  try {
+    const d = await api('/events/' + encodeURIComponent(eventId) + '/trace');
+    const nodes = d.timeline.map(n => `
+      <div class="trace-node kind-${esc(n.kind)}">
+        <div class="tn-head"><span class="tn-time">${esc(n.at_text)}</span>
+          <span class="tn-label">${esc(n.label)}</span></div>
+        <div class="tn-detail">${esc(n.detail || '')}</div>
+      </div>`).join('');
+    const body = `
+      <dl class="kv" style="margin-bottom:18px">
+        <dt>事件编号</dt><dd>${esc(d.event.event_id)}</dd>
+        <dt>事件摘要</dt><dd>${esc(d.event.summary || '')}</dd>
+        <dt>发生地点</dt><dd>${esc(d.event.location || '')}</dd>
+        <dt>来源</dt><dd>${esc(d.event.source || '')}</dd>
+      </dl>
+      <div class="card-head" style="margin:0 0 6px"><h4>全链路时间轴</h4>
+        <span class="sub">${d.timeline.length} 个节点</span></div>
+      ${nodes || UI.emptyState('暂无链路节点', '')}`;
+    openModal('事件溯源 · ' + d.event.event_id, body,
+              '<button class="btn" data-close>关闭</button>');
+  } catch (err) {
+    openModal('事件溯源', UI.emptyState('加载失败', esc(err.message)),
+              '<button class="btn" data-close>关闭</button>');
+  }
+}
 
 async function renderPushesTable() {
   const d = await api('/pushes');
   const rows = d.records.map(p => `<tr>
-    <td><span class="badge ${p.severity}">${esc(p.severity)}</span></td>
+    <td><span class="badge ${esc(p.severity)}">${esc(p.severity)}</span></td>
     <td>${esc(p.summary)}</td>
     <td>${(p.targets||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join('') || '-'}</td>
     <td style="white-space:nowrap">${esc(p.created_text)}</td></tr>`).join('');
@@ -483,13 +692,14 @@ async function loadOrders() {
       ${hasPerm('scenario.run')?`<button class="btn small" data-run-seat>运行占座演示</button>`:''}
       <button class="btn small" data-refresh-order>刷新</button></div>
     ${UI.table(['座位 / 工单','区域','状态','创建时间','操作'], rows, '暂无工单', '运行占座演示后自动生成待处理工单')}`;
-  UI.mountView($('view'), html);
-  document.querySelectorAll('[data-order]').forEach(btn => btn.addEventListener('click', async () => {
-    try { await api('/orders/' + encodeURIComponent(btn.dataset.order) + '/close', { method:'POST' }); toast('工单已闭环'); loadOrders(); }
-    catch (e) { toast(e.message, 'err'); }
-  }));
-  document.querySelectorAll('[data-refresh-order]').forEach(b => b.addEventListener('click', loadOrders));
-  document.querySelectorAll('[data-run-seat]').forEach(b => b.addEventListener('click', () => runScenario('seat')));
+  UI.mountView($('view'), html, () => {
+    document.querySelectorAll('[data-order]').forEach(btn => btn.addEventListener('click', () => withBusy(btn, async () => {
+      try { await api('/orders/' + encodeURIComponent(btn.dataset.order) + '/close', { method:'POST' }); toast('工单已闭环'); loadOrders(); }
+      catch (e) { toast(e.message, 'err'); }
+    })));
+    document.querySelectorAll('[data-refresh-order]').forEach(b => b.addEventListener('click', loadOrders));
+    document.querySelectorAll('[data-run-seat]').forEach(b => b.addEventListener('click', () => runScenario('seat')));
+  });
 }
 
 /* ================= 值班管理 ================= */
@@ -550,35 +760,37 @@ async function loadDuty() {
       <button class="btn small" data-act="duty-refresh">刷新</button>
     </div>
     ${UI.table(['日期','班次','值班人','区域','状态','签到','签退','操作'], rows, '暂无排班', '由安保负责人创建排班后展示')}`;
-  UI.mountView($('view'), html);
-  document.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', () => {
-    if (el.dataset.act === 'duty-filter') {
-      state.dutyFilters = { date_from: $('dFrom').value, date_to: $('dTo').value, staff: $('dFilterStaff').value };
-      loadDuty();
-    } else if (el.dataset.act === 'duty-reset') { state.dutyFilters = {}; loadDuty(); }
-    else loadDuty();
-  }));
-  const act = async (id, action) => {
-    try { await api(`/duty/schedules/${id}/${action}`, { method:'POST' });
-      toast(action === 'check_in' ? '已签到' : '已签退'); loadDuty(); }
-    catch (e) { toast(e.message, 'err'); }
-  };
-  document.querySelectorAll('[data-check-in]').forEach(b => b.addEventListener('click', () => act(b.dataset.checkIn, 'check_in')));
-  document.querySelectorAll('[data-check-out]').forEach(b => b.addEventListener('click', () => act(b.dataset.checkOut, 'check_out')));
-  document.querySelectorAll('[data-handover]').forEach(b => b.addEventListener('click', () => openHandover(b.dataset.handover)));
-  if (d.can_manage) {
-    $('dAdd').addEventListener('click', async () => {
-      try {
-        await api('/duty/schedules', { method:'POST', body: JSON.stringify({
-          staff_username: $('dStaff').value, duty_date: $('dDate').value,
-          shift: $('dShift').value, location: $('dLoc').value.trim(),
-          note: $('dNote').value.trim() }) });
-        toast('排班已创建'); loadDuty();
-      } catch (e) { toast(e.message, 'err'); }
+  UI.mountView($('view'), html, () => {
+    document.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', () => {
+      if (el.dataset.act === 'duty-filter') {
+        state.dutyFilters = { date_from: $('dFrom').value, date_to: $('dTo').value, staff: $('dFilterStaff').value };
+        loadDuty();
+      } else if (el.dataset.act === 'duty-reset') { state.dutyFilters = {}; loadDuty(); }
+      else loadDuty();
+    }));
+    const act = async (id, action, btn) => withBusy(btn, async () => {
+      try { await api(`/duty/schedules/${id}/${action}`, { method:'POST' });
+        toast(action === 'check_in' ? '已签到' : '已签退'); loadDuty(); }
+      catch (e) { toast(e.message, 'err'); }
     });
-    const today = new Date().toISOString().slice(0, 10);
-    if (!$('dDate').value) $('dDate').value = today;
-  }
+    document.querySelectorAll('[data-check-in]').forEach(b => b.addEventListener('click', () => act(b.dataset.checkIn, 'check_in', b)));
+    document.querySelectorAll('[data-check-out]').forEach(b => b.addEventListener('click', () => act(b.dataset.checkOut, 'check_out', b)));
+    document.querySelectorAll('[data-handover]').forEach(b => b.addEventListener('click', () => openHandover(b.dataset.handover)));
+    if (d.can_manage) {
+      $('dAdd').addEventListener('click', () => withBusy($('dAdd'), async () => {
+        try {
+          await api('/duty/schedules', { method:'POST', body: JSON.stringify({
+            staff_username: $('dStaff').value, duty_date: $('dDate').value,
+            shift: $('dShift').value, location: $('dLoc').value.trim(),
+            note: $('dNote').value.trim() }) });
+          toast('排班已创建'); loadDuty();
+        } catch (e) { toast(e.message, 'err'); }
+      }));
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      if (!$('dDate').value) $('dDate').value = today;
+    }
+  });
 }
 
 async function openHandover(scheduleId) {
@@ -598,14 +810,14 @@ async function openHandover(scheduleId) {
       <div class="field"><label>接班人</label><select id="hTo">${options}</select></div>
       <div class="field"><label>交接事项</label><textarea id="hContent" rows="3" placeholder="例：巡查无异常，设备运行正常，注意夜间宿舍楼道"></textarea></div>`;
     openModal('交接班', body, `<button class="btn" data-close>取消</button><button class="btn primary" id="hSubmit">确认交接</button>`, false);
-    $('hSubmit').addEventListener('click', async () => {
+    $('hSubmit').addEventListener('click', () => withBusy($('hSubmit'), async () => {
       try {
         await api('/duty/handovers', { method:'POST', body: JSON.stringify({
           schedule_id: Number(scheduleId), to_user: $('hTo').value,
           content: $('hContent').value.trim() }) });
         toast('交接已记录'); closeModal();
       } catch (e) { toast(e.message, 'err'); }
-    });
+    }));
   } catch (err) {
     openModal('交接班', UI.emptyState('加载失败', esc(err.message)), '<button class="btn" data-close>关闭</button>');
   }
@@ -622,8 +834,9 @@ async function loadScenarios() {
       <div class="scenario reveal" style="--ri:${gi * 2 + i}"><div class="group">${esc(s.group)}</div><h4>${esc(s.title)}</h4><p>${esc(s.desc)}</p>
         <div class="run"><button class="btn primary" data-run="${esc(s.name)}" ${hasPerm('scenario.run')?'':'disabled'}>运行场景</button><small>${s.name}</small></div>
       </div>`).join('')}</div>`).join('');
-  UI.mountView($('view'), `<div class="notice">场景演示基于真实算法链路：视觉场景由姿态关键点实时判定，语音场景读取 audio_assets 真实音频，结果自动写入预警中心与事件归档。</div>${html}`);
-  document.querySelectorAll('[data-run]').forEach(btn => btn.addEventListener('click', () => runScenario(btn.dataset.run)));
+  UI.mountView($('view'), `<div class="notice">场景演示基于真实算法链路：视觉场景由姿态关键点实时判定，语音场景读取 audio_assets 真实音频，结果自动写入预警中心与事件归档。</div>${html}`, () => {
+    document.querySelectorAll('[data-run]').forEach(btn => btn.addEventListener('click', () => runScenario(btn.dataset.run)));
+  });
 }
 
 async function runScenario(name) {
@@ -650,7 +863,7 @@ async function loadDevices() {
   const d = await api('/devices');
   const rows = d.records.map(v => `<tr>
     <td><div class="cell-main">${esc(v.device_id)}</div></td>
-    <td><span class="badge gray">${TYPE_DEV[v.dtype]||v.dtype}</span></td>
+    <td><span class="badge gray">${esc(TYPE_DEV[v.dtype]||v.dtype)}</span></td>
     <td>${esc(v.location)}</td>
     <td><i class="status-dot ${v.status==='online'?'':'offline'}" style="display:inline-block;margin-right:6px"></i>${v.status==='online'?'在线':'离线'}</td></tr>`).join('');
   const form = hasPerm('device.manage') ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h4>新增设备</h4></div>
@@ -658,12 +871,13 @@ async function loadDevices() {
     <div class="field"><label>类型</label><select id="dType"><option value="camera">摄像头</option><option value="intercom">对讲</option><option value="alarm">报警器</option></select></div>
     <div class="field"><label>安装位置</label><input id="dLoc" placeholder="宿舍楼B座3层楼道"></div>
     <div class="field" style="display:flex;align-items:flex-end"><button class="btn primary block" id="dAdd">添加设备</button></div></div></div>` : '';
-  UI.mountView($('view'), `${form}<div class="table-wrap"><table><thead><tr><th>设备编号</th><th>类型</th><th>位置</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>`);
-  if (hasPerm('device.manage')) $('dAdd').addEventListener('click', async () => {
-    try {
-      await api('/devices', { method:'POST', body: JSON.stringify({ device_id:$('dId').value.trim(), dtype:$('dType').value, location:$('dLoc').value.trim() }) });
-      toast('设备已添加'); loadDevices();
-    } catch (e) { toast(e.message, 'err'); }
+  UI.mountView($('view'), `${form}<div class="table-wrap"><table><thead><tr><th>设备编号</th><th>类型</th><th>位置</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>`, () => {
+    if (hasPerm('device.manage')) $('dAdd').addEventListener('click', () => withBusy($('dAdd'), async () => {
+      try {
+        await api('/devices', { method:'POST', body: JSON.stringify({ device_id:$('dId').value.trim(), dtype:$('dType').value, location:$('dLoc').value.trim() }) });
+        toast('设备已添加'); loadDevices();
+      } catch (e) { toast(e.message, 'err'); }
+    }));
   });
 }
 const TYPE_DEV = { camera:'摄像头', intercom:'对讲设备', alarm:'报警装置' };
@@ -677,19 +891,20 @@ async function loadUsers() {
     <td>${u.enabled ? '<span class="badge green">启用</span>' : '<span class="badge gray">停用</span>'}</td>
     <td style="white-space:nowrap">${fmtTime(u.created_at)}</td></tr>`).join('');
   const html = `
-    <div class="card" style="margin-bottom:16px"><div class="card-head"><h4>新增账号</h4><span class="sub">密码至少 6 位</span></div>
-      <div class="form-row"><div class="field"><label>账号</label><input id="uName" placeholder="登录账号"></div>
+    <div class="card" style="margin-bottom:16px"><div class="card-head"><h4>新增账号</h4><span class="sub">密码至少 8 位</span></div>
+      <div class="form-row"><div class="field"><label>账号</label><input id="uName" placeholder="3-32 位字母/数字/下划线"></div>
       <div class="field"><label>姓名</label><input id="uReal" placeholder="真实姓名"></div>
-      <div class="field"><label>密码</label><input id="uPass" type="password" placeholder="至少 6 位"></div>
+      <div class="field"><label>密码</label><input id="uPass" type="password" placeholder="至少 8 位"></div>
       <div class="field"><label>角色</label><select id="uRole">${Object.entries(ROLE_CN).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div></div>
       <button class="btn primary" id="uAdd">创建账号</button></div>
     <div class="table-wrap"><table><thead><tr><th>账号 / 姓名</th><th>角色</th><th>状态</th><th>创建时间</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  UI.mountView($('view'), html);
-  $('uAdd').addEventListener('click', async () => {
-    try {
-      await api('/users', { method:'POST', body: JSON.stringify({ username:$('uName').value.trim(), name:$('uReal').value.trim(), password:$('uPass').value, role:$('uRole').value }) });
-      toast('账号已创建'); loadUsers();
-    } catch (e) { toast(e.message, 'err'); }
+  UI.mountView($('view'), html, () => {
+    $('uAdd').addEventListener('click', () => withBusy($('uAdd'), async () => {
+      try {
+        await api('/users', { method:'POST', body: JSON.stringify({ username:$('uName').value.trim(), name:$('uReal').value.trim(), password:$('uPass').value, role:$('uRole').value }) });
+        toast('账号已创建'); loadUsers();
+      } catch (e) { toast(e.message, 'err'); }
+    }));
   });
 }
 const ROLE_CN = { admin:'系统管理员', security_leader:'安保负责人', security_staff:'安保值班员', duty_principal:'值班领导', head_teacher:'班主任', viewer:'演示访客' };
@@ -722,31 +937,56 @@ async function loadMetrics() {
 const DB_CN = { alerts:'预警记录', events:'事件归档', orders_pending:'待办工单', violations:'违规记录', pushes:'推送记录', interventions:'干预记录' };
 
 /* ================= 弹窗 ================= */
+let _modalReturnFocus = null;
+
 function openModal(title, body, foot = '', small = true) {
+  _modalReturnFocus = document.activeElement;
   $('modalTitle').textContent = title;
   $('modalBody').innerHTML = body;
   $('modalFoot').innerHTML = foot;
-  $('modal').classList.remove('hidden', 'closing');
-  $('modal').querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
+  const modal = $('modal');
+  modal.classList.remove('hidden', 'closing');
+  modal.setAttribute('aria-hidden', 'false');
+  modal.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
+  // 焦点移入弹窗，键盘用户不会在背景页面中迷失
+  requestAnimationFrame(() => {
+    const target = modal.querySelector('.modal-card');
+    if (target) target.focus();
+  });
 }
 function closeModal() {
   const modal = $('modal');
-  if (UI.reduceMotion) { modal.classList.add('hidden'); return; }
-  modal.classList.add('closing');
-  setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('closing'); }, 190);
+  if (modal.classList.contains('hidden')) return;
+  modal.setAttribute('aria-hidden', 'true');
+  modal.classList.add('hidden');
+  modal.classList.remove('closing');
+  if (_modalReturnFocus && _modalReturnFocus.focus) _modalReturnFocus.focus();
+  _modalReturnFocus = null;
 }
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', (e) => {
+  const modal = $('modal');
+  if (modal.classList.contains('hidden')) return;
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key !== 'Tab') return;
+  const nodes = modal.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])');
+  if (!nodes.length) return;
+  const first = nodes[0], last = nodes[nodes.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 
 /* ================= 启动 ================= */
 $('login').classList.add('login-enter');
+startClock();
+startSpotlight();
 (async function bootstrap() {
-  const token = localStorage.getItem('campus_token');
+  const token = getToken();
   if (!token) return;
   try {
     state.user = await api('/auth/me');
     enterApp();
   } catch (e) {
-    localStorage.removeItem('campus_token');
+    clearToken();
   }
 })();

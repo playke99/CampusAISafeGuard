@@ -15,14 +15,23 @@ _SCHEMA_DUTY = os.path.join(os.path.dirname(os.path.dirname(
 
 
 def connect(path: str) -> sqlite3.Connection:
-    """每次调用返回独立连接；WAL 模式支持多线程读写。"""
+    """每次调用返回独立连接；WAL 模式支持多线程读写。
+
+    - busy_timeout：并发写入时最多等待 5s，避免瞬时 "database is locked"；
+    - synchronous=NORMAL：WAL 下兼顾写入吞吐与崩溃一致性；
+    - cache_size / temp_store：减少高频查询的磁盘 I/O。
+    """
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA cache_size = -16000")   # 约 16MB 页缓存
+    conn.execute("PRAGMA temp_store = MEMORY")
     return conn
 
 

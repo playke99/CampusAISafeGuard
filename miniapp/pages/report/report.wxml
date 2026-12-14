@@ -1,0 +1,52 @@
+<view class="wrap">
+  <view class="title">现场事件上报</view>
+  <view class="sub">移动端快速登记，实时同步主系统事件中心</view>
+
+  <view class="card" style="margin-top:22rpx" wx:if="{{canReport}}">
+    <view class="field">
+      <view class="label">事件级别</view>
+      <picker range="{{sevLabels}}" value="{{sevIndex}}" bindchange="onSev">
+        <view class="picker">
+          <text>{{sevLabels[sevIndex]}}</text>
+          <text class="faint">切换</text>
+        </view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">事件类型</view>
+      <picker range="{{typeLabels}}" value="{{typeIndex}}" bindchange="onType">
+        <view class="picker">
+          <text>{{typeLabels[typeIndex]}}</text>
+          <text class="faint">切换</text>
+        </view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">发生地点</view>
+      <input class="input" placeholder="如：宿舍楼B座2层楼道" value="{{location}}" bindinput="onLoc" />
+      <view class="chips" style="margin-top:16rpx">
+        <view class="chip" wx:for="{{places}}" wx:key="*this" data-v="{{item}}" bindtap="pickPlace">{{item}}</view>
+      </view>
+    </view>
+    <view class="field">
+      <view class="label">事件描述（{{summary.length}}/200）</view>
+      <textarea class="textarea" maxlength="200" placeholder="简要描述现场情况、涉及人员与已采取措施"
+        value="{{summary}}" bindinput="onSummary"></textarea>
+    </view>
+    <button class="btn" loading="{{loading}}" disabled="{{loading}}" bindtap="submit">提交上报</button>
+  </view>
+
+  <view class="card" wx:else style="margin-top:22rpx">
+    <view class="empty">
+      <view class="big">当前角色无上报权限</view>
+      <view>事件上报权限（event.report）授予值班员、班主任、值班领导等角色</view>
+    </view>
+  </view>
+
+  <view class="tip-card">
+    <view class="tip-title">上报后会发生什么？</view>
+    <view class="tip-line">1. 主系统生成统一事件编号，写入事件中心</view>
+    <view class="tip-line">2. 审计日志记录上报人与时间，全程可追溯</view>
+    <view class="tip-line">3. 值班领导可在「查询」中打开事件溯源时间轴</view>
+  </view>
+</view>

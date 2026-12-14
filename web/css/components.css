@@ -74,6 +74,35 @@
 .card-head h4{font-size:14px;font-weight:700;font-family:var(--font-display);letter-spacing:.04em}
 .card-head .sub{font-size:11.5px;color:var(--muted);margin-left:auto}
 
+/* ---------- 新预警高亮（轮询检测到新增时的视觉提示） ---------- */
+.latest-item.flash{animation:alertFlash 2.4s var(--ease-out) 2}
+@keyframes alertFlash{
+  0%{background:rgba(255,77,109,.24);box-shadow:inset 3px 0 0 var(--red)}
+  60%{background:rgba(255,77,109,.10)}
+  100%{background:transparent;box-shadow:none}}
+.latest-item.flash .latest-sum{color:var(--red);font-weight:600}
+
+/* ---------- 事件溯源时间轴节点 ---------- */
+.trace-node{position:relative;padding:12px 0 12px 18px;margin-left:6px;
+  border-left:2px solid var(--line2)}
+.trace-node::before{content:"";position:absolute;left:-6px;top:18px;width:10px;height:10px;
+  border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.trace-node.kind-alert::before{background:var(--red);box-shadow:0 0 10px var(--red)}
+.trace-node.kind-intervention::before{background:var(--cyan)}
+.trace-node.kind-push::before{background:var(--violet);box-shadow:0 0 10px var(--violet)}
+.trace-node.kind-order::before{background:var(--yellow);box-shadow:0 0 10px var(--yellow)}
+.trace-node.kind-violation::before{background:var(--orange);box-shadow:0 0 10px var(--orange)}
+.trace-node.kind-event::before{background:var(--green);box-shadow:0 0 10px var(--green)}
+.trace-node .tn-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.trace-node .tn-time{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.trace-node .tn-label{font-size:12.5px;font-weight:600}
+.trace-node .tn-detail{font-size:11.5px;color:var(--muted);line-height:1.6;word-break:break-all}
+
+/* ---------- 音效开关（静音态弱化） ---------- */
+#soundBtn{transition:opacity var(--dur-2),color var(--dur-2),border-color var(--dur-2)}
+#soundBtn.muted{opacity:.5;color:var(--muted)}
+#soundBtn.muted::after{content:"关闭";font-size:10px;margin-left:4px;color:var(--red)}
+
 /* ---------- 指标卡 ---------- */
 .grid{display:grid;gap:16px}
 .stats{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:16px}

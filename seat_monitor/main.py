@@ -76,6 +76,8 @@ class MonitorContext:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=None, help="settings.json 路径")
+    parser.add_argument("--host", default=None,
+                        help="监听地址，默认 127.0.0.1；局域网演示再显式指定 0.0.0.0")
     args = parser.parse_args()
 
     settings = load_settings(args.config)
@@ -87,9 +89,11 @@ def main():
     from .api import create_app
     app = create_app(ctx)
     port = int(settings.get("http_port"))
-    logger.info("seat_monitor API 启动: http://127.0.0.1:%d", port)
+    # 默认仅本机监听：该演示服务未启用鉴权，不应默认暴露到局域网
+    host = args.host or settings.get("http_host") or "127.0.0.1"
+    logger.info("seat_monitor API 启动: http://%s:%d", host, port)
     try:
-        uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
+        uvicorn.run(app, host=host, port=port, log_level="info")
     finally:
         ctx.pipeline.stop_all()
         logger.info("流水线已全部停止")

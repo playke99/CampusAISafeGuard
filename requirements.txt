@@ -1,4 +1,10 @@
-fastapi>=0.110
-uvicorn>=0.27
-python-pptx>=0.6.23
-pytest>=8.0
+# 直接依赖：精确版本；完整传递依赖版本见 requirements.lock.txt
+# 锁定环境：Python 3.11 / Windows；更新后须重新生成锁文件并运行 pip-audit 与全量测试
+fastapi==0.168.0
+uvicorn==0.40.0
+python-pptx==1.0.2
+requests==2.34.0
+numpy==2.4.6
+pytest==9.2.0
+coverage==7.18.0
+pyflakes==4.1.0

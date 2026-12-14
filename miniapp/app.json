@@ -1,0 +1,31 @@
+{
+  "pages": [
+    "pages/login/login",
+    "pages/alerts/alerts",
+    "pages/detail/detail",
+    "pages/report/report",
+    "pages/query/query",
+    "pages/trace/trace"
+  ],
+  "window": {
+    "navigationBarTitleText": "校园安全助手",
+    "navigationBarBackgroundColor": "#050E1C",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#050E1C",
+    "backgroundTextStyle": "dark",
+    "enablePullDownRefresh": false
+  },
+  "tabBar": {
+    "color": "#8BA3C2",
+    "selectedColor": "#3DD8FF",
+    "backgroundColor": "#071526",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/alerts/alerts", "text": "预警" },
+      { "pagePath": "pages/report/report", "text": "上报" },
+      { "pagePath": "pages/query/query", "text": "查询" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

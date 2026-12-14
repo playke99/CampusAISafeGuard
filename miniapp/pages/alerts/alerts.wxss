@@ -1,0 +1,7 @@
+.live-dot {
+  width: 12rpx; height: 12rpx; border-radius: 50%; background: #32d583;
+  box-shadow: 0 0 14rpx #32d583;
+}
+.foot-links {
+  display: flex; justify-content: space-between; margin-top: 26rpx; padding: 0 8rpx;
+}

@@ -3,13 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
 <title>数智卫校 · 校园安全 AI 预警与干预系统</title>
 <!-- UI 模板体系：设计令牌 → 布局模板 → 组件模板 → 主题扩展 -->
-<script>/* 主题早期注入：避免浅色主题闪烁 */document.documentElement.dataset.theme = localStorage.getItem('campus_theme') || 'dark';</script>
+<script src="js/theme-init.js"></script>
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/theme-light.css">
+<link rel="stylesheet" href="css/refine.css">
 </head>
 <body>
 
@@ -40,6 +42,18 @@
         <span><b>家长</b>孩子在校安全可知可感</span>
         <span><b>学生</b>全天候隐形守护</span>
       </div>
+      <div class="hero-trust" aria-label="平台运行承诺">
+        <span><b>7×24</b>全天候值守</span>
+        <span><b>&lt;50ms</b>检测响应</span>
+        <span><b>100%</b>操作留痕可溯</span>
+        <span><b>4</b>级预警分级</span>
+      </div>
+    </div>
+    <div class="hero-radar" aria-hidden="true">
+      <i class="ring"></i><i class="ring"></i><i class="ring"></i><i class="ring"></i>
+      <i class="sweep"></i>
+      <i class="blip" style="left:34%;top:28%"></i>
+      <i class="blip p2"></i><i class="blip p3"></i>
     </div>
     <div class="hero-particles" aria-hidden="true">
       <span></span><span></span><span></span><span></span><span></span><span></span>
@@ -50,11 +64,11 @@
     <div class="login-card">
       <h2>登录安全工作台</h2>
       <p class="tip">请使用校园安全平台账号登录</p>
-      <form id="loginForm" autocomplete="off">
-        <div class="field"><label>账号</label><input id="username" placeholder="请输入账号" required></div>
-        <div class="field"><label>密码</label>
+      <form id="loginForm" autocomplete="on">
+        <div class="field"><label for="username">账号</label><input id="username" name="username" autocomplete="username" maxlength="64" placeholder="请输入账号" required></div>
+        <div class="field"><label for="password">密码</label>
           <div class="pwd-wrap">
-            <input id="password" type="password" placeholder="请输入密码" required>
+            <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" placeholder="请输入密码" required>
             <button type="button" class="pwd-toggle" id="pwdToggle" aria-label="显示密码" title="显示 / 隐藏密码">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <path class="eye-open" d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle class="eye-open" cx="12" cy="12" r="3"/>
@@ -65,8 +79,8 @@
         </div>
         <button class="btn primary block" type="submit">进入系统</button>
       </form>
-      <div class="login-error" id="loginError"></div>
-      <div class="demo-users">
+      <div class="login-error" id="loginError" role="alert" aria-live="polite"></div>
+      <div class="demo-users" role="group" aria-label="演示账号快捷填充">
         <span class="demo-user" data-u="admin" data-p="admin123">管理员 admin</span>
         <span class="demo-user" data-u="leader" data-p="leader123">安保负责人 leader</span>
         <span class="demo-user" data-u="security" data-p="security123">安保值班 security</span>
@@ -90,11 +104,13 @@
   </aside>
   <div class="main">
     <header class="topbar">
-      <button class="mobile-menu" id="mobileMenu">☰</button>
+      <button class="mobile-menu" id="mobileMenu" type="button" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false">☰</button>
       <div><div class="page-title" id="pageTitle">态势总览</div><div class="page-sub" id="pageSub">校园安全运行状态</div></div>
       <div class="topbar-right">
         <div class="live"><i></i>实时监测中</div>
+        <div class="clock" id="clock" aria-label="当前时间">--:--:--</div>
         <div class="user-chip"><div class="avatar" id="avatar">A</div><div><b id="userName">-</b><span id="userRole">-</span></div></div>
+        <button class="btn small" id="soundBtn" title="预警提示音开关" aria-pressed="true">🔔 音效</button>
         <button class="btn small" id="themeBtn" title="切换浅色 / 深色主题">◐ 主题</button>
         <button class="btn small" id="logoutBtn">退出</button>
       </div>
@@ -103,13 +119,16 @@
   </div>
 </div>
 
+<!-- ============ 移动端底部标签栏（≤900px 显示） ============ -->
+<nav class="mobile-tabs" id="mobileTabs" aria-label="移动端快捷导航"></nav>
+
 <!-- ============ 全局组件容器：弹窗 + 通知 ============ -->
-<div id="modal" class="modal hidden"><div class="modal-card">
-  <div class="modal-head"><h3 id="modalTitle">详情</h3><button class="close" data-close>×</button></div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true"><div class="modal-card" tabindex="-1">
+  <div class="modal-head"><h3 id="modalTitle">详情</h3><button class="close" data-close type="button" aria-label="关闭弹窗">×</button></div>
   <div class="modal-body" id="modalBody"></div>
   <div class="modal-foot" id="modalFoot"></div>
 </div></div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="false"></div>
 <!-- 登入/登出开机扫描过渡层 -->
 <div id="bootFx" class="boot-fx" aria-hidden="true"></div>
 

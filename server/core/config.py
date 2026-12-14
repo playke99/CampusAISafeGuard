@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,10 @@ DEFAULTS: dict[str, Any] = {
         "web_dir": "web",
         "audio_dir": "audio_assets",
         "integration_token": "campus-local",
+        # 跨域白名单：仅本机演示端口；生产按实际域名覆盖
+        "cors_origins": ["http://127.0.0.1:8100", "http://localhost:8100"],
+        # 请求体上限（字节），防止超大 JSON 占用内存
+        "max_body_bytes": 2 * 1024 * 1024,
     },
     "vision": {
         "fall_angle": 65.0,
@@ -29,6 +34,7 @@ DEFAULTS: dict[str, Any] = {
         "min_frames": 3,
         "dedupe_seconds": 60,
         "escalate_signals": 2,
+        "max_input_frames": 600,
     },
     "alert": {
         "auto_deterrence_red": True,
@@ -66,7 +72,11 @@ def load_config(path: str | None = None) -> dict[str, Any]:
     cfg_path = Path(path) if path else PROJECT_ROOT / "config" / "app.json"
     if cfg_path.exists():
         with open(cfg_path, encoding="utf-8") as f:
-            return _merge(base, json.load(f))
+            base = _merge(base, json.load(f))
+    # 集成令牌允许由环境变量覆盖，避免生产环境把真实令牌写入版本库
+    env_token = os.environ.get("CAMPUS_INTEGRATION_TOKEN", "").strip()
+    if env_token:
+        base["app"]["integration_token"] = env_token
     return base
 
 

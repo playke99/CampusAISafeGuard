@@ -20,9 +20,9 @@ from server.core.config import load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# ---------- 权限目录（与 docs/09 一致，共 18 项） ----------
+# ---------- 权限目录（与 docs/09 一致，共 19 项） ----------
 CATALOG = {
-    "alert.view", "event.view", "order.view", "violation.view",
+    "alert.view", "event.view", "event.report", "order.view", "violation.view",
     "push.view", "device.view",                     # 页面浏览
     "metrics.view", "audit.view",                   # 数据访问
     "alert.handle", "scenario.run", "vision.detect",
@@ -39,9 +39,10 @@ EXPECTED = {
                                  "audit.view", "config.danger_words",
                                  "duty.manage"},
     "duty_principal": {"alert.view", "alert.handle", "event.view",
-                       "violation.view", "push.view", "metrics.view",
-                       "duty.view"},
-    "head_teacher": {"alert.view", "event.view", "violation.view", "push.view"},
+                       "event.report", "violation.view", "push.view",
+                       "metrics.view", "duty.view"},
+    "head_teacher": {"alert.view", "event.view", "event.report",
+                     "violation.view", "push.view"},
     "viewer": {"event.view"},
 }
 

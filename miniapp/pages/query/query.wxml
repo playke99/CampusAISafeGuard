@@ -1,0 +1,57 @@
+<view class="wrap">
+  <view class="title">数据查询</view>
+  <view class="sub">事件归档 · 工单状态 · 全链路溯源</view>
+
+  <view class="tabs-row">
+    <view class="tab {{tab === 'events' ? 'on' : ''}}" data-t="events" bindtap="switchTab">事件</view>
+    <view class="tab {{tab === 'orders' ? 'on' : ''}}" data-t="orders" bindtap="switchTab" wx:if="{{canOrders}}">工单</view>
+    <view class="spacer"></view>
+    <text class="faint" bindtap="refresh">刷新</text>
+  </view>
+
+  <block wx:if="{{tab === 'events'}}">
+    <view class="chips">
+      <view class="chip {{sev === '' ? 'on' : ''}}" data-v="" bindtap="setSev">全部</view>
+      <view class="chip {{sev === 'red' ? 'on' : ''}}" data-v="red" bindtap="setSev">红色</view>
+      <view class="chip {{sev === 'orange' ? 'on' : ''}}" data-v="orange" bindtap="setSev">橙色</view>
+      <view class="chip {{sev === 'yellow' ? 'on' : ''}}" data-v="yellow" bindtap="setSev">黄色</view>
+      <view class="chip {{sev === 'blue' ? 'on' : ''}}" data-v="blue" bindtap="setSev">蓝色</view>
+    </view>
+    <view class="loading" wx:if="{{loading}}">正在查询…</view>
+    <view class="card" wx:elif="{{events.length}}">
+      <view class="alert-item" wx:for="{{events}}" wx:key="event_id" data-id="{{item.event_id}}" bindtap="openTrace">
+        <view class="row between">
+          <view class="badge {{item.severity}}">{{item.severity_label || item.severity}}</view>
+          <text class="faint">{{item.created_text}}</text>
+        </view>
+        <view class="sum">{{item.summary}}</view>
+        <view class="meta">
+          <text>{{item.event_type}}</text>
+          <text>{{item.location}}</text>
+          <text class="link">查看溯源 ›</text>
+        </view>
+      </view>
+    </view>
+    <view class="empty" wx:else><view class="big">暂无事件</view><view>上报事件或运行 AI 场景后在此查看</view></view>
+  </block>
+
+  <block wx:else>
+    <view class="loading" wx:if="{{loading}}">正在查询…</view>
+    <view class="card" wx:elif="{{orders.length}}">
+      <view class="alert-item" wx:for="{{orders}}" wx:key="event_id">
+        <view class="row between">
+          <view class="badge {{item.status === 'pending' ? 'yellow' : 'green'}}">{{item.status === 'pending' ? '待处理' : '已闭环'}}</view>
+          <text class="faint">{{item.created_text}}</text>
+        </view>
+        <view class="sum">工单 {{item.event_id}}</view>
+        <view class="meta">
+          <text>座位 {{item.seat_id || '-'}}</text>
+          <text wx:if="{{item.zone_name}}">{{item.zone_name}}</text>
+        </view>
+        <button class="btn ghost small" wx:if="{{canClose && item.status === 'pending'}}"
+          data-id="{{item.event_id}}" catchtap="closeOrder">闭环工单</button>
+      </view>
+    </view>
+    <view class="empty" wx:else><view class="big">暂无工单</view><view>图书馆占座等工单将在此汇总</view></view>
+  </block>
+</view>

@@ -1,0 +1,43 @@
+<view class="wrap" wx:if="{{alert}}">
+  <view class="card">
+    <view class="row between">
+      <view class="badge {{alert.severity}}">{{alert.severity_label}}</view>
+      <text class="faint">{{alert.occurred_text}}</text>
+    </view>
+    <view class="title" style="margin-top:18rpx">{{alert.summary}}</view>
+    <view class="kv">
+      <view class="kv-row"><text class="k">类型</text><text>{{alert.type_label}}</text></view>
+      <view class="kv-row"><text class="k">地点</text><text>{{alert.location}}</text></view>
+      <view class="kv-row"><text class="k">状态</text><text>{{alert.status_label}}</text></view>
+      <view class="kv-row"><text class="k">置信度</text><text>{{confidence}}%</text></view>
+      <view class="kv-row"><text class="k">编号</text><text class="faint">{{alert.alert_id}}</text></view>
+    </view>
+  </view>
+
+  <view class="section"><view class="bar"></view><view class="txt">处置动作</view></view>
+  <view class="card" wx:if="{{canHandle}}">
+    <button class="btn ghost" wx:if="{{alert.status === 'pending'}}" bindtap="ack">受理预警</button>
+    <button class="btn ghost" wx:if="{{alert.status !== 'closed'}}" bindtap="intervene">记录干预</button>
+    <button class="btn danger" wx:if="{{alert.status !== 'closed'}}" bindtap="close">闭环归档</button>
+  </view>
+  <view class="card" wx:else>
+    <text class="muted">当前角色仅可查看，处置请联系安保值班员。</text>
+  </view>
+
+  <view class="section"><view class="bar"></view><view class="txt">干预记录</view></view>
+  <view class="card" wx:if="{{interventions.length}}">
+    <view class="alert-item" wx:for="{{interventions}}" wx:key="id">
+      <view class="row between">
+        <text class="badge blue">{{item.kind_label}}</text>
+        <text class="faint">{{item.time_text}}</text>
+      </view>
+      <view class="sum">{{item.content || '—'}}</view>
+      <view class="faint">操作人：{{item.operator}}</view>
+    </view>
+  </view>
+  <view class="card" wx:else><text class="muted">暂无干预记录</text></view>
+
+  <view class="section"><view class="bar"></view><view class="txt">AI 研判建议</view></view>
+  <view class="card"><text class="report" user-select>{{reportText}}</text></view>
+</view>
+<view class="loading" wx:else>加载中…</view>

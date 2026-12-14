@@ -14,3 +14,6 @@ logs/
 .venv/
 .coverage
 htmlcov/
+ppt/deck_build/node_modules/
+ppt/deck_build/build_log.txt
+.trae-html-share-packages/

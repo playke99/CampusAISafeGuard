@@ -107,11 +107,28 @@ class AlertEngine:
         return out
 
     def _snapshot(self, frames: list) -> dict[str, Any]:
-        """保留末帧关键点，供前端绘制姿态骨架。"""
+        """保留末帧关键点，供前端绘制姿态骨架。
+
+        只保留有限数量的人体与数值坐标：证据会原样落库并在前端渲染，
+        对非数值/超范围输入直接丢弃，避免脏数据进入证据链。
+        """
         if not isinstance(frames, list) or not frames:
             return {}
         last = frames[-1]
-        return {"persons": last[:4] if isinstance(last, list) else []}
+        if not isinstance(last, list):
+            return {}
+        persons: list[list[list[float]]] = []
+        for person in last[:4]:
+            if not isinstance(person, list) or len(person) < 17:
+                continue
+            try:
+                points = [[float(p[0]), float(p[1])] for p in person[:17]]
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if any(abs(x) > 1e6 or abs(y) > 1e6 for x, y in points):
+                continue
+            persons.append([[round(x, 2), round(y, 2)] for x, y in points])
+        return {"persons": persons}
 
     # ---------- 语音/其他事件转预警 ----------
     def alert_from_event(self, event: dict[str, Any],

@@ -1,0 +1,9 @@
+.tabs-row { display: flex; align-items: center; margin: 26rpx 0 18rpx; }
+.tab {
+  padding: 12rpx 30rpx; font-size: 27rpx; color: #8ba3c2; margin-right: 16rpx;
+  border-radius: 12rpx; border: 1rpx solid transparent;
+}
+.tab.on { color: #3dd8ff; background: rgba(61, 216, 255, 0.1); border-color: rgba(61, 216, 255, 0.3); }
+.spacer { flex: 1; }
+.link { color: #3dd8ff !important; }
+.alert-item .btn.small { margin-top: 14rpx; width: 200rpx; }

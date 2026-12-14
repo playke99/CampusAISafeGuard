@@ -14,13 +14,14 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-  token      TEXT PRIMARY KEY,
+  token      TEXT PRIMARY KEY,             -- 会话令牌 SHA-256 摘要（不存明文）
   username   TEXT NOT NULL,
   role       TEXT NOT NULL,
   created_at REAL NOT NULL,
   expires_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
 
 -- ---------- 预警中心（核心业务表） ----------
 CREATE TABLE IF NOT EXISTS alerts (
@@ -46,6 +47,12 @@ CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
 CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);
 CREATE INDEX IF NOT EXISTS idx_alerts_time ON alerts(occurred_at);
 CREATE INDEX IF NOT EXISTS idx_alerts_event ON alerts(event_id);
+-- 总览摄像头卡片按 camera_id 聚合 + 时间过滤，复合索引避免全表扫描
+CREATE INDEX IF NOT EXISTS idx_alerts_camera_time ON alerts(camera_id, occurred_at);
+-- 预警中心默认列表：状态过滤 + 时间倒序，复合索引避免额外排序
+CREATE INDEX IF NOT EXISTS idx_alerts_status_time ON alerts(status, occurred_at);
+-- 类型分布统计
+CREATE INDEX IF NOT EXISTS idx_alerts_type ON alerts(alert_type);
 
 -- ---------- 干预记录（人工/智能处置闭环） ----------
 CREATE TABLE IF NOT EXISTS interventions (
@@ -74,6 +81,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_events_severity ON events(severity);
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
+-- 事件中心按类型 + 时间筛选
+CREATE INDEX IF NOT EXISTS idx_events_type_created ON events(event_type, created_at);
 
 -- ---------- 图书馆占座工单（扩展场景） ----------
 CREATE TABLE IF NOT EXISTS work_orders (
@@ -101,6 +110,9 @@ CREATE TABLE IF NOT EXISTS violations (
   needs_review INTEGER NOT NULL DEFAULT 0,
   created_at   REAL    NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_violations_student ON violations(student_id);
+CREATE INDEX IF NOT EXISTS idx_violations_review
+  ON violations(needs_review, created_at);
 
 -- ---------- 定向推送记录 ----------
 CREATE TABLE IF NOT EXISTS push_records (
@@ -131,3 +143,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at REAL    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_logs(username, created_at);

@@ -29,7 +29,7 @@ def valid_person(kps: list[list[float]] | None) -> bool:
         return False
     try:
         return any(abs(p[0]) + abs(p[1]) > 1e-6 for p in kps)
-    except (TypeError, IndexError):
+    except (TypeError, IndexError, KeyError, ValueError):
         return False
 
 

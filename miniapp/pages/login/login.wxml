@@ -1,0 +1,38 @@
+<view class="login">
+  <view class="brand">
+    <view class="logo">S</view>
+    <view>
+      <view class="name">数智卫校 · CAMPUS SHIELD</view>
+      <view class="slogan">校园安全 AI 预警与干预系统</view>
+    </view>
+  </view>
+
+  <view class="hero">
+    <view class="h1">风险先知</view>
+    <view class="h2">预警 · 干预 · 溯源</view>
+    <view class="desc">移动值守工作台：预警接收 · 现场上报 · 快速干预</view>
+    <view class="points">
+      <text>7×24 全天候</text><text>四级预警</text><text>全链路留痕</text>
+    </view>
+  </view>
+
+  <view class="card form">
+    <view class="field">
+      <view class="label">账号</view>
+      <input class="input" placeholder="请输入账号" value="{{username}}" bindinput="onUser" />
+    </view>
+    <view class="field">
+      <view class="label">密码</view>
+      <input class="input" password placeholder="请输入密码" value="{{password}}" bindinput="onPwd" />
+    </view>
+    <button class="btn" loading="{{loading}}" disabled="{{loading}}" bindtap="submit">登录移动工作台</button>
+    <view class="err" wx:if="{{error}}">{{error}}</view>
+    <view class="demo">
+      <view class="demo-title muted">演示账号（点击填充）</view>
+      <view class="demo-list">
+        <view class="chip" wx:for="{{demos}}" wx:key="u" data-i="{{index}}" bindtap="fill">{{item.label}}</view>
+      </view>
+    </view>
+  </view>
+  <view class="foot">默认服务地址：127.0.0.1:8100 · 真机调试请修改 app.js baseUrl</view>
+</view>

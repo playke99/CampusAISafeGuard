@@ -6,6 +6,9 @@ from typing import Any
 
 from . import events
 
+_MAX_FRAMES = 240       # 单次分析窗口帧数上限
+_MAX_PERSONS = 32       # 单帧人数上限（围堵判定为 O(n²)）
+
 
 @dataclass
 class VisionSignal:
@@ -19,15 +22,19 @@ class VisionSignal:
 
 
 def _validate_frames(frames: Any) -> list[list[list[list[float]]]]:
-    """标准化为 [frame][person][17][2]，过滤非法帧。"""
+    """标准化为 [frame][person][17][2]，过滤非法帧。
+
+    同时对输入规模设上限：窗口分析只需要少量帧，围堵判定为 O(n²)，
+    限制帧数与单帧人数可避免恶意超大请求拖垮算法链路。
+    """
     if not isinstance(frames, list):
         return []
     out: list[list[list[list[float]]]] = []
-    for frame in frames:
+    for frame in frames[:_MAX_FRAMES]:
         if not isinstance(frame, list):
             continue
         persons: list[list[list[float]]] = []
-        for person in frame:
+        for person in frame[:_MAX_PERSONS]:
             if not events.valid_person(person):
                 continue
             persons.append([[float(p[0]), float(p[1])] for p in person[:17]])

@@ -10,6 +10,8 @@ import time
 
 
 class SlidingWindowLimiter:
+    _MAX_BUCKETS = 4096   # 上限保护：异常来源 IP 洪泛时不无限占用内存
+
     def __init__(self, window_seconds: float = 60.0) -> None:
         self.window = window_seconds
         self._lock = threading.Lock()
@@ -21,14 +23,27 @@ class SlidingWindowLimiter:
         self._events[(bucket, key)] = events
         return events
 
+    def _sweep(self, now: float) -> None:
+        """容量超限时先清理过期桶，仍超限则淘汰最早条目，保证内存上限。"""
+        if len(self._events) <= self._MAX_BUCKETS:
+            return
+        expired = [k for k, events in self._events.items()
+                   if not events or now - events[-1] >= self.window]
+        for k in expired:
+            self._events.pop(k, None)
+        while len(self._events) > self._MAX_BUCKETS:
+            self._events.pop(next(iter(self._events)), None)
+
     def count(self, key: str, bucket: str = "default") -> int:
         with self._lock:
             return len(self._prune(bucket, key, time.time()))
 
     def add(self, key: str, bucket: str = "default") -> None:
         with self._lock:
-            events = self._prune(bucket, key, time.time())
-            events.append(time.time())
+            now = time.time()
+            events = self._prune(bucket, key, now)
+            events.append(now)
+            self._sweep(now)
 
     def reset(self) -> None:
         """清空全部计数（测试隔离与运维排障用）。"""

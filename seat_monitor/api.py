@@ -1,4 +1,4 @@
-"""FastAPI 接口 —— 前端(3000)直连, CORS 全开
+"""FastAPI 接口 —— 默认同源访问（演示页与 API 同端口）
 
 GET  /api/state                 全部座位实时状态
 GET  /api/rois                  ROI 标定读取
@@ -34,8 +34,12 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 
 def create_app(ctx: "MonitorContext | Any") -> FastAPI:
     app = FastAPI(title="图书馆占座监测 API", version="0.3.0")
+    # 仅允许本服务自身端口同源访问；该演示服务无鉴权，不能对任意站点开放 CORS
+    port = ctx.settings.get("http_port")
+    origins = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
     app.add_middleware(
-        CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+        CORSMiddleware, allow_origins=origins, allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     @app.get("/api/state")
@@ -112,7 +116,8 @@ def create_app(ctx: "MonitorContext | Any") -> FastAPI:
                                  media_type="multipart/x-mixed-replace; boundary=frame")
 
     @app.get("/api/events")
-    def events(limit: int = Query(100, le=500), offset: int = Query(0),
+    def events(limit: int = Query(100, ge=1, le=500),
+               offset: int = Query(0, ge=0),
                seat_id: str = "", status: str = "", q: str = "",
                date: str = ""):
         """历史识别记录查询：按座位/状态/关键词/日期过滤"""

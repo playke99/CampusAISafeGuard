@@ -1,0 +1,6 @@
+.kv { margin-top: 22rpx; }
+.kv-row { display: flex; padding: 12rpx 0; border-bottom: 1rpx dashed rgba(80, 180, 255, 0.12); }
+.kv-row:last-child { border-bottom: none; }
+.kv-row .k { width: 130rpx; color: #8ba3c2; font-size: 25rpx; }
+.kv-row text:last-child { flex: 1; font-size: 26rpx; word-break: break-all; }
+.report { font-size: 24rpx; line-height: 1.7; color: #bdd6ee; white-space: pre-wrap; }

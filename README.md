@@ -24,14 +24,16 @@
 | 智能干预 | 语音震慑、安保调度、领导通知、现场处置四类干预，全程记录 |
 | 多模态研判 | 真实音频转写 + 危险词分级匹配 + 规则化 LLM 深判，生成结构化报告 |
 | 闭环归档 | 预警、事件、工单、推送、干预、审计六类数据统一留痕 |
-| 权限体系 | PBKDF2 密码哈希 + 会话 Token + RBAC 角色权限点 |
+| 权限体系 | PBKDF2 密码哈希 + 会话 Token（仅摘要落库） + RBAC 角色权限点 + CSP/CORS 加固 |
 | 扩展场景 | 图书馆占座工单、行为规范违规识别与人脸定位 |
 
 ## 3. 快速开始
 
 ```bash
-# 1. 安装依赖（已安装可跳过）
-pip install -r requirements.txt
+# 1. 安装完整锁定依赖（推荐，Python 3.11）
+pip install -r requirements.lock.txt
+
+# 仅更新顶层直接依赖时使用 requirements.txt，并重新生成锁文件
 
 # 2. 启动服务（默认 8100 端口）
 python -m server.main
@@ -49,7 +51,8 @@ start.bat
 | admin | admin123 | 系统管理员 | 全部权限 |
 | leader | leader123 | 安保负责人 | 预警处置、场景、审计、指标 |
 | security | security123 | 安保值班员 | 预警处置、场景、设备查看 |
-| teacher | teacher123 | 班主任 | 预警查看、事件、违规、推送 |
+| principal | principal123 | 值班领导 | 预警处置、事件上报、值班知情 |
+| teacher | teacher123 | 班主任 | 预警查看、事件上报、违规、推送 |
 | viewer | viewer123 | 演示访客 | 仅事件查看 |
 
 > 首次部署后请立即修改预置密码，或通过「用户与权限」创建新账号。
@@ -138,13 +141,15 @@ start.bat
 python -m seat_monitor.main
 ```
 
-- 监测服务默认运行在 `8200`，演示页 `http://127.0.0.1:8200` 包含
+- 监测服务默认运行在 `127.0.0.1:8200`（未启用鉴权，默认仅本机监听；局域网演示需显式传
+  `--host 0.0.0.0`），演示页 `http://127.0.0.1:8200` 包含
   **实时视频预览 / 区域状态面板 / 嫌疑告警列表 / 历史记录查询** 四个模块；
 - 识别链路：帧预处理（缩放 + CLAHE 光照均衡）→ 背景建模（MOG2 / 帧差降级，
   静态遗留物辅助判定）→ YOLO 人/物品检测 → 座位状态机（空位/在座/暂离/计时/疑似）；
 - 全局阈值与按座位阈值均可在线热更新（`POST /api/settings`、`POST /api/seat_thresholds`）；
 - 检测到超时占座后推送 `POST http://127.0.0.1:8100/api/seat_event`，
-  请求头 `X-Integration-Token` 与 `config/app.json` 的 `app.integration_token` 保持一致；
+  请求头 `X-Integration-Token` 与 `config/app.json` 的 `app.integration_token` 保持一致
+  （生产建议用环境变量 `CAMPUS_INTEGRATION_TOKEN` 覆盖，缺失或错误一律 403）；
 - 推送成功后，新看板「工单闭环」实时出现待处理工单；
 - 监测配置为 `seat_monitor/settings.json`，座位标定写入 `seat_monitor/rois.json`，
   预约数据写入 `seat_monitor/reservations.json`；
@@ -156,14 +161,26 @@ python -m seat_monitor.main
 python -m pytest tests -q
 ```
 
-测试覆盖：姿态事件判定、危险词匹配、告警引擎、RBAC、API 闭环、场景运行、占座状态机、
-权重降级、图书馆监测流水线。
+测试覆盖：姿态事件判定、危险词匹配、告警引擎、RBAC 权限矩阵、API 闭环、场景运行、
+占座状态机、权重降级、图书馆监测流水线、事件溯源、移动端事件上报、安全加固回归。
+当前基线：**143 passed**（本轮新增 18 项安全/健壮性用例，语句覆盖率 84%）。
+
+## 8.1 安全默认值
+
+- 浏览器令牌存 `sessionStorage`（关闭标签页即失效），兼容迁移旧 `localStorage` 值；
+- 接口默认 `CSP`、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy`，
+  CORS 仅允许 `app.cors_origins` 白名单；
+- 会话令牌仅以 SHA-256 摘要落库，账号停用/角色变更即时影响既有会话；
+- 请求体默认上限 2MB，分页参数强制正整数；报表类接口按权限逐模块裁剪溯源数据；
+- 生产部署仍需启用 HTTPS、替换预置口令并收紧数据库文件权限。
 
 ## 9. 文档与演示
 
-- 项目文档：[docs/](docs/)
+- 项目文档：[docs/](docs/)（目录与用途见 [docs/00_目录结构说明.md](docs/00_目录结构说明.md)）
 - 原始需求参考：[docs/reference/](docs/reference/)
-- 演示文稿：[ppt/数智卫校_校园安全AI预警与干预系统_演示文稿.pptx](ppt/) 与 [ppt/演示稿.html](ppt/)
+- 汇报 PPT：[ppt/数智卫校_校园安全AI预警与干预系统_汇报.pptx](ppt/)（12 页，16:9，源码 `ppt/deck_build/build_deck.js`）
+- HTML 演示稿：[ppt/演示稿.html](ppt/)
+- 移动端小程序：[miniapp/](miniapp/)（导入说明见 `miniapp/README.md`）
 
 ## 10. 合规与隐私说明
 

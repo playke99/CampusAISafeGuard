@@ -1,0 +1,7 @@
+.tip-card {
+  margin-top: 26rpx; padding: 26rpx; border-radius: 20rpx;
+  border: 1rpx dashed rgba(80, 180, 255, 0.25);
+  background: rgba(7, 19, 36, 0.55);
+}
+.tip-title { font-size: 26rpx; color: #3dd8ff; margin-bottom: 14rpx; font-weight: 600; }
+.tip-line { font-size: 24rpx; color: #8ba3c2; line-height: 1.9; }

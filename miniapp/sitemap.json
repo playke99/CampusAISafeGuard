@@ -1,0 +1,4 @@
+{
+  "desc": "校园安全助手小程序 sitemap",
+  "rules": [{ "action": "allow", "page": "*" }]
+}

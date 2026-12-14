@@ -6,6 +6,8 @@ import time
 
 
 class Metrics:
+    _MAX_KEYS = 512       # 路由/指标键上限，防止异常路径导致内存无限增长
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counters: dict[str, int] = {}
@@ -14,11 +16,16 @@ class Metrics:
 
     def incr(self, key: str, n: int = 1) -> None:
         with self._lock:
+            if key not in self._counters and len(self._counters) >= self._MAX_KEYS:
+                key = "__other__"
             self._counters[key] = self._counters.get(key, 0) + n
 
     def observe(self, key: str, ms: float) -> None:
         """记录一次请求耗时（毫秒），供按路由统计 avg/max。"""
         with self._lock:
+            if key not in self._latency:
+                if len(self._latency) >= self._MAX_KEYS:
+                    key = "__other__"
             entry = self._latency.setdefault(
                 key, {"count": 0, "total_ms": 0.0, "max_ms": 0.0})
             entry["count"] += 1

@@ -1,0 +1,53 @@
+<view class="wrap">
+  <view class="row between">
+    <view>
+      <view class="title">预警中心</view>
+      <view class="sub">{{user.name || user.username}} · {{user.role_label || user.role}}</view>
+    </view>
+    <view class="row">
+      <view class="live-dot"></view>
+      <text class="faint" style="margin-left:10rpx">实时监测</text>
+    </view>
+  </view>
+
+  <view class="card" style="margin-top:22rpx">
+    <view class="stat-grid">
+      <view class="stat-cell cyan"><view class="v">{{stats.alerts_today || 0}}</view><view class="k">今日预警</view></view>
+      <view class="stat-cell orange"><view class="v">{{stats.pending || 0}}</view><view class="k">待处置</view></view>
+      <view class="stat-cell red"><view class="v">{{stats.red_open || 0}}</view><view class="k">红色未闭环</view></view>
+    </view>
+  </view>
+
+  <view class="chips">
+    <view class="chip {{filter === '' ? 'on' : ''}}" data-v="" bindtap="setFilter">全部</view>
+    <view class="chip {{filter === 'red' ? 'on' : ''}}" data-v="red" bindtap="setFilter">红色</view>
+    <view class="chip {{filter === 'orange' ? 'on' : ''}}" data-v="orange" bindtap="setFilter">橙色</view>
+    <view class="chip {{filter === 'yellow' ? 'on' : ''}}" data-v="yellow" bindtap="setFilter">黄色</view>
+    <view class="chip {{filter === 'blue' ? 'on' : ''}}" data-v="blue" bindtap="setFilter">蓝色</view>
+  </view>
+
+  <view class="loading" wx:if="{{loading}}">正在同步主系统数据…</view>
+  <view class="card" wx:elif="{{list.length}}">
+    <view class="alert-item" wx:for="{{list}}" wx:key="alert_id" data-id="{{item.alert_id}}" bindtap="openDetail">
+      <view class="row between">
+        <view class="badge {{item.severity}}">{{item.severity_label}}</view>
+        <text class="faint">{{item.occurred_text}}</text>
+      </view>
+      <view class="sum">{{item.summary}}</view>
+      <view class="meta">
+        <text>{{item.type_label}}</text>
+        <text>{{item.location}}</text>
+        <text>{{item.status_label}}</text>
+      </view>
+    </view>
+  </view>
+  <view class="empty" wx:else>
+    <view class="big">暂无预警</view>
+    <view>主系统产生预警后将自动同步到此处</view>
+  </view>
+
+  <view class="foot-links">
+    <text class="faint" bindtap="refresh">手动刷新</text>
+    <text class="faint" bindtap="logout">退出登录</text>
+  </view>
+</view>

@@ -1,0 +1,7 @@
+.rel-row {
+  display: flex; padding: 14rpx 0;
+  border-bottom: 1rpx dashed rgba(80, 180, 255, 0.12);
+  font-size: 26rpx;
+}
+.rel-row:last-child { border-bottom: none; }
+.rel-row .k { width: 130rpx; color: #8ba3c2; }
